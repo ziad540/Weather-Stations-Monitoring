@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Distributed Weather Stations Monitoring System - Deep Technical Architecture & Spec</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Outfit:wght@300;400;600;800&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,600;0,800;1,400&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-body: #f8fafc;
+            --bg-container: #ffffff;
+            --text-main: #0f172a;
+            --text-muted: #475569;
+            --primary: #2563eb;
+            --primary-light: #eff6ff;
+            --accent: #7c3aed;
+            --border: #e2e8f0;
+            --code-bg: #1e293b;
+            --code-text: #f8fafc;
+            --table-header: #f1f5f9;
+            --badge-bg: #e2e8f0;
+            --badge-text: #334155;
+            --alert-bg: #f0f9ff;
+            --alert-border: #0ea5e9;
+            --alert-text: #0369a1;
+            --section-divider: #f1f5f9;
+        }
+
+        [data-theme="dark"] {
+            --bg-body: #090d16;
+            --bg-container: #0f172a;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --primary: #3b82f6;
+            --primary-light: #1e293b;
+            --accent: #a78bfa;
+            --border: #1e293b;
+            --code-bg: #020617;
+            --code-text: #cbd5e1;
+            --table-header: #1e293b;
+            --badge-bg: #1e293b;
+            --badge-text: #cbd5e1;
+            --alert-bg: #083344;
+            --alert-border: #0ea5e9;
+            --alert-text: #e0f2fe;
+            --section-divider: #1e293b;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background-color: var(--bg-body);
+            color: var(--text-main);
+            line-height: 1.7;
+            margin: 0;
+            padding: 40px 20px;
+            transition: background-color 0.3s, color 0.3s;
+        }
+
+        .container {
+            max-width: 1040px;
+            margin: 0 auto;
+            background: var(--bg-container);
+            padding: 60px 80px;
+            border-radius: 20px;
+            box-shadow: 0 15px 45px rgba(0,0,0,0.02);
+            border: 1px solid var(--border);
+            position: relative;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--border);
+            padding-bottom: 30px;
+            margin-bottom: 40px;
+        }
+
+        .header-title h1 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 2.6rem;
+            font-weight: 800;
+            margin: 0;
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .header-title p {
+            margin: 10px 0 0 0;
+            color: var(--text-muted);
+            font-size: 1.2rem;
+            font-weight: 400;
+        }
+
+        .actions {
+            display: flex;
+            gap: 12px;
+        }
+
+        .btn {
+            background-color: var(--primary);
+            color: #ffffff;
+            border: none;
+            padding: 12px 22px;
+            border-radius: 8px;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: transform 0.2s, background-color 0.2s;
+            text-decoration: none;
+            font-size: 0.95rem;
+        }
+
+        .btn:hover {
+            transform: translateY(-1px);
+            opacity: 0.95;
+        }
+
+        .btn-secondary {
+            background-color: var(--border);
+            color: var(--text-main);
+        }
+
+        .section-separator {
+            height: 2px;
+            background-color: var(--section-divider);
+            margin: 50px 0;
+            border: none;
+        }
+
+        h2 {
+            font-family: 'Outfit', sans-serif;
+            color: var(--text-main);
+            margin-top: 50px;
+            margin-bottom: 20px;
+            font-weight: 700;
+            font-size: 1.9rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 10px;
+        }
+
+        h3 {
+            font-family: 'Outfit', sans-serif;
+            color: var(--text-main);
+            margin-top: 35px;
+            margin-bottom: 12px;
+            font-weight: 600;
+            font-size: 1.4rem;
+        }
+
+        h4 {
+            font-family: 'Outfit', sans-serif;
+            color: var(--text-main);
+            margin-top: 25px;
+            margin-bottom: 10px;
+            font-weight: 600;
+            font-size: 1.1rem;
+        }
+
+        p, li {
+            color: var(--text-muted);
+            font-size: 1.05rem;
+        }
+
+        ul, ol {
+            padding-left: 24px;
+        }
+
+        li {
+            margin-bottom: 10px;
+        }
+
+        pre {
+            background-color: var(--code-bg);
+            border-radius: 8px;
+            padding: 20px;
+            overflow: auto;
+            position: relative;
+            border: 1px solid var(--border);
+            margin: 24px 0;
+        }
+
+        code {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.92em;
+            background-color: var(--primary-light);
+            color: var(--primary);
+            padding: 3px 6px;
+            border-radius: 4px;
+        }
+
+        pre code {
+            background-color: transparent;
+            color: var(--code-text);
+            padding: 0;
+            border-radius: 0;
+            display: block;
+        }
+
+        .copy-btn {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            background: rgba(255,255,255,0.1);
+            color: #ffffff;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        .copy-btn:hover {
+            background: rgba(255,255,255,0.2);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 30px 0;
+            font-size: 0.98rem;
+        }
+
+        th, td {
+            padding: 16px;
+            border: 1px solid var(--border);
+            text-align: left;
+        }
+
+        th {
+            background-color: var(--table-header);
+            font-weight: 600;
+            color: var(--text-main);
+        }
+
+        .badge {
+            font-size: 0.82rem;
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 4px;
+            background-color: var(--badge-bg);
+            color: var(--badge-text);
+            display: inline-block;
+        }
+
+        .badge-primary {
+            background-color: #dbeafe;
+            color: #1e40af;
+        }
+
+        .badge-accent {
+            background-color: #f3e8ff;
+            color: #6b21a8;
+        }
+
+        .badge-success {
+            background-color: #d1fae5;
+            color: #065f46;
+        }
+
+        .alert-block {
+            background-color: var(--alert-bg);
+            border-left: 4px solid var(--alert-border);
+            padding: 20px 24px;
+            margin: 30px 0;
+            border-radius: 0 8px 8px 0;
+            color: var(--alert-text);
+        }
+
+        .alert-block strong {
+            display: block;
+            margin-bottom: 8px;
+            font-family: 'Outfit', sans-serif;
+            font-size: 1.1rem;
+        }
+
+        .diagram-container {
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 35px;
+            background: var(--bg-body);
+            margin: 35px 0;
+            text-align: center;
+        }
+
+        .architecture-flow {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .arch-layer {
+            border: 1px solid var(--border);
+            background: var(--bg-container);
+            padding: 20px;
+            border-radius: 10px;
+            width: 95%;
+            max-width: 700px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.01);
+        }
+
+        .arch-title {
+            font-family: 'Outfit', sans-serif;
+            font-weight: 700;
+            margin-bottom: 12px;
+            color: var(--primary);
+            font-size: 1.1rem;
+        }
+
+        .arch-items {
+            display: flex;
+            justify-content: space-around;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .arch-item {
+            background: var(--primary-light);
+            border: 1px solid var(--border);
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+
+        .flow-arrow {
+            font-size: 1.6rem;
+            color: var(--text-muted);
+            font-weight: bold;
+        }
+
+        .highlight-card {
+            background-color: var(--primary-light);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 24px;
+            margin: 24px 0;
+        }
+
+        @media print {
+            body {
+                background-color: #ffffff !important;
+                color: #000000 !important;
+                padding: 0;
+            }
+            .container {
+                box-shadow: none !important;
+                border: none !important;
+                padding: 0 !important;
+                max-width: 100% !important;
+                background: #ffffff !important;
+            }
+            .actions, .theme-btn {
+                display: none !important;
+            }
+            .copy-btn {
+                display: none !important;
+            }
+            pre {
+                background-color: #f1f5f9 !important;
+                border: 1px solid #cbd5e1 !important;
+                page-break-inside: avoid;
+            }
+            code {
+                background-color: #f1f5f9 !important;
+                color: #000000 !important;
+            }
+            pre code {
+                color: #0f172a !important;
+            }
+            th {
+                background-color: #f1f5f9 !important;
+            }
+            tr {
+                page-break-inside: avoid;
+            }
+            .page-break {
+                page-break-before: always;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <div class="header-title">
+            <h1>Distributed Weather Monitoring</h1>
+            <p>High-Throughput IoT Streams Processing & Resiliency Architecture</p>
+        </div>
+        <div class="actions">
+            <button class="btn btn-secondary" onclick="toggleTheme()" id="themeBtn">Dark Mode</button>
+            <button class="btn" onclick="window.print()">Print / Save as PDF</button>
+        </div>
+    </header>
+
+    <h2>1. Executive Summary & Design Goals</h2>
+    <p>
+        In modern digital ecosystems, the Internet of Things (IoT) is a major driver of continuous high-velocity data streams. Distributed sensors emit telemetry at high frequencies, creating massive network traffic. Stream processing engines must ingest, validate, deduplicate, analyze, and route these telemetry streams with strict latency boundaries, ordering requirements, and delivery guarantees.
+    </p>
+    <p>
+        This project implements a complete, highly optimized, and resilient stream processing topology for a <strong>Distributed Weather Stations Monitoring System</strong>. It integrates high-frequency simulated sensors with real-world geographical weather data (via the Open-Meteo REST API) in a unified schema, processes the data through a <strong>Kafka Streams</strong> pipeline, detects raining events in real-time, and enforces data sanity and deduplication boundaries.
+    </p>
+
+    <div class="highlight-card">
+        <h4>System Key Design Metrics:</h4>
+        <ul>
+            <li><strong>Low Latency Ingestion:</strong> Telemetry streams are processed immediately inside memory-bounded reactive streams without polling brokers.</li>
+            <li><strong>Fault-Tolerance:</strong> Production-level broker configurations ensure zero message loss even during transient broker failures.</li>
+            <li><strong>Sanity Sanitize:</strong> Full structural and logical range validation is enforced at all ingress points.</li>
+            <li><strong>Idempotence Assurance:</strong> Duplicate telemetry packets due to transmission retries are dropped before stream calculations are performed.</li>
+        </ul>
+    </div>
+
+    <hr class="section-separator">
+
+    <h2>2. System Architecture & Complete Data Flow</h2>
+    <p>
+        The messaging topology consists of three primary stages: <strong>Ingestion & Channel Adapters</strong>, <strong>Durable Event Sourcing (Kafka Topics)</strong>, and the <strong>Real-time Stream Processor (Kafka Streams DSL)</strong>.
+    </p>
+
+    <div class="diagram-container">
+        <div class="architecture-flow">
+            <div class="arch-layer">
+                <div class="arch-title">1. Data Ingestion Layer (Producers)</div>
+                <div class="arch-items">
+                    <span class="arch-item">10x Weather Stations (Simulated Threads, 1s interval)</span>
+                    <span class="arch-item">Open-Meteo Channel Adapter (REST Poller, 60s interval)</span>
+                </div>
+            </div>
+            <div class="flow-arrow">⬇ Enveloped & Produced (Kafka TCP)</div>
+            <div class="arch-layer" style="border-color: var(--accent);">
+                <div class="arch-title" style="color: var(--accent);">2. Event Brokerage Layer (Kafka Broker Clusters)</div>
+                <div class="arch-items">
+                    <span class="arch-item" style="background-color: var(--primary-light);">Topic: <code>weather-readings</code> (Raw stream)</span>
+                    <span class="arch-item" style="background-color: var(--primary-light);">Topic: <code>rain-alerts</code> (Alerts stream)</span>
+                    <span class="arch-item" style="background-color: var(--primary-light);">Topic: <code>invalid-messages</code> (Validation failures)</span>
+                    <span class="arch-item" style="background-color: var(--primary-light);">Topic: <code>dead-letters</code> (REST integration errors)</span>
+                </div>
+            </div>
+            <div class="flow-arrow">⬇ Real-time Stream Subscription (Consumer Pull)</div>
+            <div class="arch-layer" style="border-color: #10b981;">
+                <div class="arch-title" style="color: #10b981;">3. Stream Processing Layer (Kafka Streams Topology)</div>
+                <div class="arch-items">
+                    <span class="arch-item" style="background-color: #ecfdf5;">RainDetector Stream DSL</span>
+                    <span class="arch-item" style="background-color: #ecfdf5;">Idempotent Receiver (Bounded LRU Cache)</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <h3>Detailed Step-by-Step Data Flow:</h3>
+    <ol>
+        <li><strong>Telemetry Ingestion:</strong> Simulated threads (fake stations) emit status reports every 1 second, and the <code>OpenMeteoAdapter</code> polls real weather details for 10 world cities every 60 seconds.</li>
+        <li><strong>Verification and Sanity:</strong> Raw payloads are routed through <code>MessageValidator.java</code> to ensure structural completeness and logical ranges. If valid, they are wrapped in operational metadata envelopes; otherwise, they are isolated inside `invalid-messages`.</li>
+        <li><strong>Durable Publication:</strong> Producers publish the wrapped payloads to the broker. With a 5% chance, simulators resend payloads to simulate a network packet retry event.</li>
+        <li><strong>Consumer-Side Filtering:</strong> The Kafka Streams instance pulls the incoming enveloped records. The first step extracts <code>source</code>, <code>stationId</code>, and <code>sequenceNumber</code>, submitting them to the <code>IdempotentReceiver</code>. Duplicate packets are instantly logged and discarded.</li>
+        <li><strong>Analytical Evaluation:</strong> The deduplicated stream is assessed for humidity levels. When humidity is above 70%, the payload is mapped to a raining alert JSON object containing the source identifier, and then written directly to the `rain-alerts` topic.</li>
+    </ol>
+
+    <div class="page-break"></div>
+
+    <h2>3. Component-by-Component Deep Dive</h2>
+
+    <h3>A. <code>StationLauncher.java</code> (Master Bootstrapper)</h3>
+    <p>
+        The entry-point launcher orchestrates multi-threaded concurrency inside a single JVM. It spawns:
+    </p>
+    <ul>
+        <li><strong>10 Simulator Threads:</strong> Each running an isolated <code>WeatherStation</code> instance with a dedicated thread name (e.g. <code>Station-1</code>).</li>
+        <li><strong>1 Poller Thread:</strong> Running the <code>OpenMeteoAdapter</code> to retrieve live world data.</li>
+        <li><strong>1 Streams Engine Thread:</strong> Running the <code>RainDetector</code> streams engine.</li>
+    </ul>
+    <p>
+        By using <code>Thread.join()</code> on the caller stream, the launcher stays active indefinitely and synchronizes clean shutdown hooks for the Kafka Streams threads.
+    </p>
+
+    <h3>B. <code>WeatherStation.java</code> (High-Performance IoT Simulation)</h3>
+    <p>
+        This class simulates a physical weather telemetry sensor. It is configured with modern enterprise connection policies:
+    </p>
+    <pre><code class="language-java">Properties props = new Properties();
+props.setProperty(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+props.setProperty(ProducerConfig.ACKS_CONFIG, "all");
+props.setProperty(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, "true");
+props.setProperty(ProducerConfig.RETRIES_CONFIG, String.valueOf(Integer.MAX_VALUE));
+props.setProperty(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, "1");</code><button class="copy-btn" onclick="copyCode(this)">Copy</button></pre>
+    <p><strong>Rationale:</strong></p>
+    <ul>
+        <li><code>acks=all</code>: Guarantees that the broker persists messages on all in-sync replica nodes before acknowledging receipt, preventing data loss during node failover.</li>
+        <li><code>enable.idempotence=true</code>: Enables Kafka's native producer idempotency. The broker tracks producer IDs and sequence offsets to drop duplicates introduced by socket retries.</li>
+        <li><code>max.in.flight.requests.per.connection=1</code>: Restricts the thread to one unacknowledged request, preserving strict logical ordering even during broker reconnection retries.</li>
+    </ul>
+
+    <h3>C. <code>OpenMeteoAdapter.java</code> (REST-to-Message Channel Adapter)</h3>
+    <p>
+        Translates real-world weather metrics from the Open-Meteo REST service into our internal Kafka format.
+    </p>
+    <ul>
+        <li><strong>Geographical Footprint:</strong> Integrates active coordinates for 10 global metropolises (Alexandria, Cairo, New York, New York, Bombay, Sydney, Moscow, Tokyo, Mumbai, São Paulo).</li>
+        <li><strong>Integration Resilience:</strong> Polling occurs on a scheduled 60-second loop. If the REST endpoint responds with an error or is unreachable, the event is immediately routed to the **Dead-Letter Channel** (<code>dead-letters</code> topic), maintaining ingestion loop continuity.</li>
+    </ul>
+
+    <h3>D. <code>RainDetector.java</code> (Kafka Streams Processor)</h3>
+    <p>
+        Constructs the stream topology using **Kafka Streams DSL**.
+    </p>
+    <pre><code class="language-java">KStream&lt;String, String&gt; readings = builder.stream("weather-readings");
+
+readings
+    .filter((key, value) -> {
+        // Step 1: Idempotency deduplication
+        JsonNode node = mapper.readTree(value);
+        String source = node.path("source").asText();
+        long stationId = node.path("payload").path("station_id").asLong();
+        long sequenceNumber = node.path("payload").path("s_no").asLong();
+        return IdempotentReceiver.isNew(source, stationId, sequenceNumber);
+    })
+    .filter((key, value) -> {
+        // Step 2: Rain evaluation
+        JsonNode node = mapper.readTree(value);
+        int humidity = node.path("payload").path("weather").path("humidity").asInt();
+        return humidity > 70;
+    })
+    .mapValues(value -> {
+        // Step 3: Alert payload translation
+        JsonNode node = mapper.readTree(value);
+        String source  = node.path("source").asText();
+        long stationId = node.path("payload").path("station_id").asLong();
+        int humidity   = node.path("payload").path("weather").path("humidity").asInt();
+        return "{\"alert\":\"RAINING\","
+                + "\"station_id\":" + stationId + ","
+                + "\"source\":\""   + source    + "\","
+                + "\"humidity\":"   + humidity  + ","
+                + "\"timestamp\":"  + System.currentTimeMillis() / 1000L + "}";
+    })
+    .to("rain-alerts");</code><button class="copy-btn" onclick="copyCode(this)">Copy</button></pre>
+    <p><strong>Rationale:</strong> The filter steps use light parsing. Placing the idempotence check at the very entry point ensures that duplicate payloads are dropped before performing any downstream stream operations, saving CPU cycles.</p>
+
+    <div class="page-break"></div>
+
+    <h3>E. <code>IdempotentReceiver.java</code> (EIP Compound Deduplicator)</h3>
+    <p>
+        Implements consumer-side message deduplication.
+    </p>
+    <p><strong>The Core Challenge: Namespace Collisions</strong></p>
+    <p>
+        The 10 mock stations and the 10 cities polled by the Open-Meteo adapter both share the exact same ID range (<code>1</code> to <code>10</code>), and both start sequence numbers (<code>s_no</code>) at <code>1</code> on startup. 
+        If the receiver only evaluated <code>stationId-sequenceNumber</code> (e.g. key <code>1-1</code>), then as soon as the simulated Station 1 wrote sequence <code>1</code>, any real Open-Meteo reading for Alexandria (Station 1, sequence 1) arriving at the stream would be incorrectly flagged as a duplicate and silently discarded!
+    </p>
+    <p><strong>The Elegant Solution: Source-Based Isolation</strong></p>
+    <p>
+        We resolved this by designing a **three-part compound key** that includes the <code>source</code> attribute from the metadata envelope:
+        $$\text{Idempotency Key} = \text{source} + \text{"-"} + \text{stationId} + \text{"-"} + \text{sequenceNumber}$$
+    </p>
+    <ul>
+        <li><strong>Namespace Isolation:</strong> Real weather data creates keys like <code>open-meteo-1-1</code>, while simulated data creates keys like <code>station-1-1-1</code>. They will never collide.</li>
+        <li><strong>Memory Safety:</strong> To prevent memory leaks, we wrap a <code>LinkedHashMap</code> with <code>Collections.synchronizedMap</code> and override <code>removeEldestEntry</code> to establish a strict maximum boundary of 10,000 keys:
+            <pre><code class="language-java">private static final Map&lt;String, Boolean&gt; seenMessages =
+    Collections.synchronizedMap(new LinkedHashMap&lt;&gt;() {
+        protected boolean removeEldestEntry(Map.Entry eldest) {
+            return size() > MAX_SIZE; // automatically evicts oldest when size > 10,000
+        }
+    });</code><button class="copy-btn" onclick="copyCode(this)">Copy</button></pre>
+        </li>
+    </ul>
+
+    <h3>F. <code>MessageValidator.java</code> (Message Sanitization)</h3>
+    <p>
+        Implements the **Message Validator EIP** at ingestion boundaries to filter out bad telemetry data before it enters the Kafka topics. It validates structural presence and asserts strict physical and logical boundaries:
+    </p>
+    <ul>
+        <li><code>humidity</code>: Must be a percentage value between <code>0%</code> and <code>100%</code>.</li>
+        <li><code>temperature</code>: Must lie within logical meteorological bounds: <code>-100°F</code> and <code>150°F</code>.</li>
+        <li><code>wind_speed</code>: Must be non-negative and less than <code>250 km/h</code>.</li>
+    </ul>
+
+    <h3>G. <code>EnvelopeWrapper.java</code> (Operational Decoupling)</h3>
+    <p>
+        Implements the **Envelope Wrapper EIP**. Envelopes business data with infrastructure-level metadata:
+    </p>
+    <pre><code class="language-json">{
+  "version": "1.0",
+  "source": "station-1",
+  "session_id": "1779280789000",
+  "sent_at": 1779280789,
+  "payload": {
+     "station_id": 1,
+     "s_no": 4,
+     "battery_status": "medium",
+     "status_timestamp": 1779280789,
+     "weather": { "humidity": 74, "temperature": 104, "wind_speed": 21 }
+  }
+}</code><button class="copy-btn" onclick="copyCode(this)">Copy</button></pre>
+    <p><strong>Rationale:</strong> Decouples routing and operational metadata from the core business payload. Downstream routing applications can read metadata fields (like <code>source</code> or <code>session_id</code>) at the root level of the JSON document without needing to parse deep business schemas.</p>
+
+    <div class="page-break"></div>
+
+    <h2>4. Enterprise Integration Patterns (EIP) Catalog</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Pattern Name</th>
+                <th>Location in Project</th>
+                <th>Architectural Pattern & Purpose</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Channel Adapter</strong></td>
+                <td><code>OpenMeteoAdapter.java</code></td>
+                <td>Bridges the external REST API into the standard internal Kafka messaging format.</td>
+            </tr>
+            <tr>
+                <td><strong>Polling Consumer</strong></td>
+                <td><code>OpenMeteoAdapter.java</code></td>
+                <td>Queries the REST service on a scheduled loop, as push webhook integrations are unavailable.</td>
+            </tr>
+            <tr>
+                <td><strong>Envelope Wrapper</strong></td>
+                <td><code>EnvelopeWrapper.java</code></td>
+                <td>Wraps business JSON telemetry with metadata (session, source, version) for fast routing.</td>
+            </tr>
+            <tr>
+                <td><strong>Message Validator</strong></td>
+                <td><code>MessageValidator.java</code></td>
+                <td>Sanitizes streams at the boundary, ensuring only valid sensor data is processed.</td>
+            </tr>
+            <tr>
+                <td><strong>Invalid-Message Channel</strong></td>
+                <td><code>WeatherStation.java</code></td>
+                <td>Failing payloads are routed to <code>invalid-messages</code>, keeping ingestion loops active.</td>
+            </tr>
+            <tr>
+                <td><strong>Dead-Letter Channel</strong></td>
+                <td><code>OpenMeteoAdapter.java</code></td>
+                <td>System integration failures (e.g. REST unreachability) are sent to <code>dead-letters</code>.</td>
+            </tr>
+            <tr>
+                <td><strong>Idempotent Receiver</strong></td>
+                <td><code>RainDetector.java</code></td>
+                <td>Ensures exactly-once stream processing by dropping socket retries based on compound keys.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <hr class="section-separator">
+
+    <h2>5. Deployment, Execution, & Operational Guide</h2>
+    <p>Follow these operational steps to build, run, and query your stream processing system.</p>
+
+    <h3>Step 1: Start Zookeeper & Kafka Services</h3>
+    <p>Boot up Zookeeper and Kafka in the background using the upgraded dual-listener configuration:</p>
+    <pre><code class="language-bash">docker-compose up -d</code><button class="copy-btn" onclick="copyCode(this)">Copy</button></pre>
+
+    <h3>Step 2: Clean & Package Shaded JAR</h3>
+    <p>Build the project with Maven to compile Java classes and package them inside a single fat JAR:</p>
+    <pre><code class="language-bash">mvn clean package -f g:/weatherProject/weather-station/pom.xml</code><button class="copy-btn" onclick="copyCode(this)">Copy</button></pre>
+
+    <h3>Step 3: Run the System Bootstrapper</h3>
+    <p>Launch the master class, starting all stations, the poller, and the stream processor in parallel:</p>
+    <pre><code class="language-bash">mvn exec:java "-Dexec.mainClass=com.weather.StationLauncher" -f g:/weatherProject/weather-station/pom.xml</code><button class="copy-btn" onclick="copyCode(this)">Copy</button></pre>
+
+    <div class="page-break"></div>
+
+    <h2>6. Kafka Live Console Monitoring</h2>
+    <p>Run these commands in separate terminal sessions to view messages passing through the Kafka broker in real-time:</p>
+
+    <h3>1. Monitor Ingested Readings (Raw Data Stream)</h3>
+    <p>Receives all wrapped weather station and API adapter data:</p>
+    <pre><code class="language-bash">docker exec -it weatherproject-kafka-1 kafka-console-consumer --bootstrap-server localhost:9092 --topic weather-readings --property print.key=true --property key.separator=" : "</code><button class="copy-btn" onclick="copyCode(this)">Copy</button></pre>
+
+    <h3>2. Monitor Rain Detections (Processed Alerts)</h3>
+    <p>Displays all rain alert JSON payloads (humidity > 70%), with all duplicate messages discarded by the <code>IdempotentReceiver</code>:</p>
+    <pre><code class="language-bash">docker exec -it weatherproject-kafka-1 kafka-console-consumer --bootstrap-server localhost:9092 --topic rain-alerts --property print.key=true --property key.separator=" : "</code><button class="copy-btn" onclick="copyCode(this)">Copy</button></pre>
+
+    <h3>3. Monitor Sanity Failures (Invalid Messages)</h3>
+    <p>Displays messages that failed logical boundary checks (e.g. humidity > 100% or invalid temperature ranges):</p>
+    <pre><code class="language-bash">docker exec -it weatherproject-kafka-1 kafka-console-consumer --bootstrap-server localhost:9092 --topic invalid-messages --property print.key=true --property key.separator=" : "</code><button class="copy-btn" onclick="copyCode(this)">Copy</button></pre>
+
+    <h3>4. Monitor Integration Failures (Dead-Letter Channel)</h3>
+    <p>Displays network timeouts or parsing exceptions from the Open-Meteo REST service:</p>
+    <pre><code class="language-bash">docker exec -it weatherproject-kafka-1 kafka-console-consumer --bootstrap-server localhost:9092 --topic dead-letters --property print.key=true --property key.separator=" : "</code><button class="copy-btn" onclick="copyCode(this)">Copy</button></pre>
+
+    <div class="alert-block">
+        <strong>💡 Monitoring Parameter Breakdown:</strong>
+        <ul>
+            <li><code>--property print.key=true</code>: Displays the partition routing key (which contains the <code>stationId</code> in our pipeline) alongside the JSON payload.</li>
+            <li><code>--property key.separator=" : "</code>: Formats the console logs with a highly readable separator.</li>
+        </ul>
+    </div>
+</div>
+
+<script>
+    function toggleTheme() {
+        const body = document.body;
+        const currentTheme = body.getAttribute('data-theme');
+        const themeBtn = document.getElementById('themeBtn');
+
+        if (currentTheme === 'dark') {
+            body.removeAttribute('data-theme');
+            themeBtn.innerText = 'Dark Mode';
+            themeBtn.className = 'btn btn-secondary';
+        } else {
+            body.setAttribute('data-theme', 'dark');
+            themeBtn.innerText = 'Light Mode';
+            themeBtn.className = 'btn btn-secondary';
+        }
+    }
+
+    function copyCode(button) {
+        const pre = button.parentElement;
+        const code = pre.querySelector('code');
+        navigator.clipboard.writeText(code.innerText).then(() => {
+            const originalText = button.innerText;
+            button.innerText = 'Copied!';
+            setTimeout(() => {
+                button.innerText = originalText;
+            }, 2000);
+        });
+    }
+</script>
+
+</body>
+</html>
