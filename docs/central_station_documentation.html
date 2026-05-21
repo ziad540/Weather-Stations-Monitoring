@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Central Station — Technical Documentation</title>
+    <!-- Tailwind CSS for modern, clean styling -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- Mermaid.js for rendering the live flowcharts and sequence diagrams -->
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <style>
+        /* Light/Dark mode styling for custom components */
+        .markdown-body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        .callout {
+            border-left-width: 4px;
+        }
+        pre {
+            background-color: #1e1e1e;
+            color: #d4d4d4;
+            padding: 1rem;
+            border-radius: 0.375rem;
+            overflow-x: auto;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        code:not(pre code) {
+            background-color: #f1f5f9;
+            color: #0f172a;
+            padding: 0.2rem 0.4rem;
+            border-radius: 0.25rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.875em;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 markdown-body antialiased min-h-screen">
+
+    <div class="max-w-4xl mx-auto my-10 bg-white p-8 md:p-12 rounded-xl shadow-md border border-slate-200">
+        
+        <!-- Header Section -->
+        <header class="border-b border-slate-200 pb-6 mb-8">
+            <h1 class="text-3xl md:text-4xl font-extrabold text-slate-900 tracking-tight mb-4">
+                Central Station — Technical Documentation
+            </h1>
+            <div class="space-y-1 text-sm text-slate-500 font-medium">
+                <div><span class="text-slate-400">Audience:</span> Team engineers working on the Weather-Stations-Monitoring project</div>
+                <div><span class="text-slate-400">Author:</span> Senior Engineer — code walkthrough & next-steps guide</div>
+                <div><span class="text-slate-400">Last Updated:</span> 2026-05-19</div>
+            </div>
+        </header>
+
+        <!-- Section 1 -->
+        <section class="mb-10">
+            <h2 class="text-2xl font-bold text-slate-900 mb-4 pb-2 border-b border-slate-100">1. What Is the Central Station?</h2>
+            <p class="mb-4 text-slate-600 leading-relaxed">
+                The central-station is the <strong class="text-slate-900">heart of the entire pipeline</strong>. It is the single service that:
+            </p>
+            <ul class="list-decimal list-inside space-y-2 mb-6 text-slate-600 pl-2">
+                <li><strong class="text-slate-800">Consumes</strong> weather messages from Kafka (produced by 10 weather-station pods).</li>
+                <li><strong class="text-slate-800">Indexes the latest reading</strong> per station in a custom <strong>Bitcask Riak</strong> key-value store.</li>
+                <li><strong class="text-slate-800">Archives every message</strong> to Parquet files for historical analysis (ElasticSearch / Kibana).</li>
+                <li><strong class="text-slate-800">Detects rain events</strong> via a Kafka Processor (humidity &gt; 70%).</li>
+                <li><strong class="text-slate-800">Exposes an HTTP API</strong> so the <code class="text-blue-600">bitcask_client.sh</code> can query the store.</li>
+            </ul>
+
+            <!-- Pipeline Diagram -->
+            <div class="my-6 p-4 bg-slate-50 rounded-lg border border-slate-100 flex justify-center">
+                <div class="mermaid">
+                    flowchart LR
+                        WS1["Weather Station 1"] -- Kafka --> CS["Central Station"]
+                        WS2["Weather Station 2"] -- Kafka --> CS
+                        WSn["Weather Station N"] -- Kafka --> CS
+                        CS -- "put(stationId, json)" --> BC["Bitcask Riak Engine"]
+                        CS -- "batch write" --> PQ["Parquet Archiver"]
+                        CS -- "humidity > 70%" --> RP["Rain Trigger Topic"]
+                        CLI["bitcask_client.sh"] -- "HTTP" --> API["BitCask Server API"]
+                        API -- "get / getAll" --> BC
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 2 -->
+        <section class="mb-10">
+            <h2 class="text-2xl font-bold text-slate-900 mb-4 pb-2 border-b border-slate-100">2. Directory Structure</h2>
+            <pre class="mb-4"><code>central-station/
+├── Dockerfile                         # (empty — TODO)
+├── pom.xml                            # Maven config: kafka-clients 3.4, kafka-streams 3.4
+└── src/main/java/com/central/station/
+    ├── CentralStationApp.java         # (empty — main entry point, TODO)
+    ├── api/
+    │   └── BitCaskServer.java         # (empty — HTTP endpoints, TODO)
+    ├── archiver/
+    │   └── ParquetArchiver.java       # (empty — Parquet batch writer, TODO)
+    ├── kafka/
+    │   └── RainingTriggerProcessor.java # (empty — Kafka Processor, TODO)
+    └── bitcask/                       # ★ CORE — the Bitcask storage engine
+        ├── BitCaskRiak.java           # Façade: put/get, segment rotation
+        ├── keydir.java                # In-memory hash index (ConcurrentHashMap)
+        ├── keydirEntry.java           # Record: fileId, valueSize, valuePos, timestamp
+        ├── segment.java               # Single append-only data file (RandomAccessFile)
+        ├── dataFileEntry.java         # Record: on-disk row representation
+        ├── hintFileEntry.java         # Record: hint file row (for fast recovery)
+        └── DatabaseException.java     # Unchecked wrapper for I/O failures</code></pre>
+
+            <div class="callout p-4 bg-amber-50 border-amber-400 rounded-r-lg text-amber-900 text-sm mb-6 flex items-start gap-3">
+                <span class="text-base">⚠️</span>
+                <div>
+                    <strong>IMPORTANT:</strong> Files marked <code>(empty — TODO)</code> are stub placeholders. The only implemented subsystem so far is the <strong>bitcask/</strong> package.
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 3 -->
+        <section class="mb-10">
+            <h2 class="text-2xl font-bold text-slate-900 mb-4 pb-2 border-b border-slate-100">3. Bitcask Engine — Deep Dive</h2>
+            
+            <h3 class="text-xl font-semibold text-slate-800 mt-6 mb-3">3.1 Core Concept</h3>
+            <p class="mb-4 text-slate-600 leading-relaxed">
+                Bitcask is a <strong>log-structured, append-only</strong> key-value store. It keeps <strong>all keys in RAM</strong> (the keydir) and all values <strong>on disk</strong> in segment files. This gives O(1) lookups with a single disk seek per read.
+            </p>
+
+            <!-- Storage Layout Diagram -->
+            <div class="my-6 p-4 bg-slate-50 rounded-lg border border-slate-100 flex justify-center">
+                <div class="mermaid">
+                    flowchart TB
+                        subgraph RAM ["In-Memory (keydir)"]
+                            K1["station_1 → {fileId=0, pos=128, size=64, ts=...}"]
+                            K2["station_2 → {fileId=0, pos=256, size=72, ts=...}"]
+                            K3["station_3 → {fileId=1, pos=0, size=68, ts=...}"]
+                        end
+                        subgraph DISK ["On-Disk Segments"]
+                            S0["segment_00000.dat"]
+                            S1["segment_00001.dat"]
+                        end
+                        K1 -->|seek to pos 128| S0
+                        K2 -->|seek to pos 256| S0
+                        K3 -->|seek to pos 0| S1
+                </div>
+            </div>
+
+            <h3 class="text-xl font-semibold text-slate-800 mt-6 mb-3">3.2 On-Disk Binary Format (Data File)</h3>
+            <p class="mb-4 text-slate-600 leading-relaxed">
+                Every record appended to a segment file has this exact byte layout:
+            </p>
+
+            <pre class="mb-4"><code>┌──────────────┬──────────────┬──────────────┬───────────┬───────────┐
+│  timestamp   │   keySize    │  valueSize   │    key    │   value   │
+│   8 bytes    │   4 bytes    │   4 bytes    │  N bytes  │  M bytes  │
+│   (long)     │   (int)      │   (int)      │  (bytes)  │  (bytes)  │
+└──────────────┴──────────────┴──────────────┴───────────┴───────────┘
+                     Total = 16 + keySize + valueSize</code></pre>
+            <p class="mb-6 text-slate-500 text-sm italic">This is serialized in <code>segment.java → serialize()</code> using a <code>ByteBuffer</code>.</p>
+
+            <h3 class="text-xl font-semibold text-slate-800 mt-6 mb-3">3.3 Class-by-Class Breakdown</h3>
+            
+            <div class="space-y-6">
+                <div>
+                    <h4 class="text-lg font-medium text-slate-900 mb-2">3.3.1 <code>keydirEntry</code></h4>
+                    <pre class="mb-2"><code class="language-java">public record keydirEntry(int fileId, int valueSize, long valuePos, long timestamp) {}</code></pre>
+                    <p class="text-sm text-slate-600 mb-2">A <strong>Java 16 record</strong> — immutable value object. It stores coordinates needed to locate a value on disk:</p>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-slate-200 text-sm">
+                            <thead class="bg-slate-50">
+                                <tr>
+                                    <th class="px-4 py-2 text-left font-semibold text-slate-700">Field</th>
+                                    <th class="px-4 py-2 text-left font-semibold text-slate-700">Type</th>
+                                    <th class="px-4 py-2 text-left font-semibold text-slate-700">Purpose</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100 text-slate-600">
+                                <tr><td class="px-4 py-2 font-mono text-slate-900">fileId</td><td class="px-4 py-2">int</td><td class="px-4 py-2">Which segment file contains this value</td></tr>
+                                <tr><td class="px-4 py-2 font-mono text-slate-900">valueSize</td><td class="px-4 py-2">int</td><td class="px-4 py-2">How many bytes to read</td></tr>
+                                <tr><td class="px-4 py-2 font-mono text-slate-900">valuePos</td><td class="px-4 py-2">long</td><td class="px-4 py-2">Byte offset in the segment where value starts</td></tr>
+                                <tr><td class="px-4 py-2 font-mono text-slate-900">timestamp</td><td class="px-4 py-2">long</td><td class="px-4 py-2">Write timestamp (epoch millis), used for conflict resolution</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div>
+                    <h4 class="text-lg font-medium text-slate-900 mb-2">3.3.2 <code>dataFileEntry</code></h4>
+                    <pre><code class="language-java">public record dataFileEntry(long timestamp, int keySize, int valueSize, byte[] key, byte[] value) {}</code></pre>
+                    <p class="text-sm text-slate-600 mt-2">A transient in-memory representation of one row <strong>before</strong> it is serialized and appended to a segment.</p>
+                </div>
+
+                <div>
+                    <h4 class="text-lg font-medium text-slate-900 mb-2">3.3.3 <code>hintFileEntry</code></h4>
+                    <pre><code class="language-java">public record hintFileEntry(int valueSize, long valuePos, long timestamp, int keySize, byte[] key) {}</code></pre>
+                    <p class="text-sm text-slate-600 mt-2">Defines the schema for hint files but <strong>is not yet wired into logic</strong> — see Section 5.</p>
+                </div>
+
+                <div>
+                    <h4 class="text-lg font-medium text-slate-900 mb-2">3.3.4 <code>keydir</code></h4>
+                    <pre><code class="language-java">public class keydir {
+    private final ConcurrentHashMap&lt;String, keydirEntry&gt; map = new ConcurrentHashMap<>();
+}</code></pre>
+                    <p class="text-sm text-slate-600 mt-2">The <strong>in-memory hash index</strong>. Thread-safe for multi-reader safety.</p>
+                    <div class="callout p-3 bg-blue-50 border-blue-400 rounded-r-lg text-blue-900 text-sm mt-2">
+                        💡 <strong>NOTE:</strong> Needs implementation for <code>update</code> (compaction) and timestamp validation checks.
+                    </div>
+                </div>
+
+                <div>
+                    <h4 class="text-lg font-medium text-slate-900 mb-2">3.3.5 <code>segment</code></h4>
+                    <p class="text-sm text-slate-600 mb-2">Physical file wrapper around a single <code>segment_XXXXX.dat</code> file.</p>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-slate-200 text-sm">
+                            <thead class="bg-slate-50">
+                                <tr>
+                                    <th class="px-4 py-2 text-left font-semibold text-slate-700">Method</th>
+                                    <th class="px-4 py-2 text-left font-semibold text-slate-700">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100 text-slate-600">
+                                <tr><td class="px-4 py-2 font-mono text-slate-900">append()</td><td class="px-4 py-2">Seeks to EOF, serializes, writes bytes, yields a <code>keydirEntry</code></td></tr>
+                                <tr><td class="px-4 py-2 font-mono text-slate-900">readValue()</td><td class="px-4 py-2">Seeks to <code>valuePos</code>, reads <code>valueSize</code> bytes</td></tr>
+                                <tr><td class="px-4 py-2 font-mono text-slate-900">serialize()</td><td class="px-4 py-2">Packs the record into a clean byte payload via ByteBuffer</td></tr>
+                                <tr><td class="px-4 py-2 font-mono text-slate-900">getSize() / close()</td><td class="px-4 py-2">Utility lifecycle and threshold boundaries methods</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="callout p-3 bg-red-50 border-red-400 rounded-r-lg text-red-900 text-sm mt-3">
+                        🛑 <strong>CRITICAL BUG:</strong> The current <code>valuePos</code> layout calculation on line 26 miscalculates padding bounds. Change to: <br>
+                        <code>long valuePos = currentlength + 16 + entry.keySize();</code>
+                    </div>
+                </div>
+
+                <div>
+                    <h4 class="text-lg font-medium text-slate-900 mb-2">3.3.6 <code>BitCaskRiak</code></h4>
+                    <p class="text-sm text-slate-600 mb-4">The overarching manager interface coordinating core memory mappings and active file rotation thresholds.</p>
+                    
+                    <p class="text-sm font-semibold text-slate-700 mb-2">Write Workflow Timeline (put):</p>
+                    <div class="my-4 p-4 bg-slate-50 rounded-lg border border-slate-100 flex justify-center">
+                        <div class="mermaid">
+                            sequenceDiagram
+                                participant App as CentralStationApp
+                                participant BC as BitCaskRiak
+                                participant Seg as ActiveSegment
+                                participant KD as keydir
+
+                                App->>BC: put("station_3", valueBytes)
+                                BC->>BC: Check segment size
+                                alt Segment full (>10MB)
+                                    BC->>Seg: close()
+                                    BC->>BC: latestFileId++
+                                    BC->>Seg: new segment(...)
+                                end
+                                BC->>Seg: append(dataFileEntry)
+                                Seg-->>BC: keydirEntry{fileId, valueSize, valuePos, ts}
+                                BC->>KD: put("station_3", keydirEntry)
+                        </div>
+                    </div>
+
+                    <p class="text-sm font-semibold text-slate-700 mb-2">Read Workflow Timeline (get):</p>
+                    <div class="my-4 p-4 bg-slate-50 rounded-lg border border-slate-100 flex justify-center">
+                        <div class="mermaid">
+                            sequenceDiagram
+                                participant App as CentralStationApp
+                                participant BC as BitCaskRiak
+                                participant KD as keydir
+                                participant Seg as segment
+
+                                App->>BC: get("station_3")
+                                BC->>KD: get("station_3")
+                                KD-->>BC: keydirEntry{fileId=1, pos=128, size=64}
+                                BC->>Seg: readValue(keydirEntry)
+                                Seg-->>BC: byte[] value
+                                BC-->>App: value
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 4 -->
+        <section class="mb-10">
+            <h2 class="text-2xl font-bold text-slate-900 mb-4 pb-2 border-b border-slate-100">4. Concurrency Model</h2>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50">
+                        <tr>
+                            <th class="px-4 py-2 text-left font-semibold text-slate-700">Target Segment</th>
+                            <th class="px-4 py-2 text-left font-semibold text-slate-700">Implementation Scope State</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 text-slate-600">
+                        <tr><td class="px-4 py-2 font-semibold">Writes</td><td class="px-4 py-2"><code>synchronized</code> — Ensuring single-writer guarantees across partitions natively.</td></tr>
+                        <tr><td class="px-4 py-2 font-semibold">Reads</td><td class="px-4 py-2 text-amber-700 font-medium">Currently synchronized blocking layout. Highly recommended to relax it.</td></tr>
+                        <tr><td class="px-4 py-2 font-semibold">Concurrent Mappings</td><td class="px-4 py-2">Leveraging ConcurrentHashMap structures safe for asynchronous pipelines.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Section 5 -->
+        <section class="mb-10">
+            <h2 class="text-2xl font-bold text-slate-900 mb-4 pb-2 border-b border-slate-100">5. Next Steps — What the Team Needs to Build</h2>
+            
+            <h3 class="text-xl font-semibold text-slate-800 mt-6 mb-3">5.1 🔴 Compaction (Required)</h3>
+            <p class="mb-4 text-slate-600 text-sm">Merge old segment files, discarding stale (overwritten) key-value pairs so disk usage doesn't grow unboundedly.</p>
+            
+            <div class="my-4 p-4 bg-slate-50 rounded-lg border border-slate-100 flex justify-center">
+                <div class="mermaid">
+                    flowchart LR
+                        subgraph Before
+                            S0["seg_0: A=1, B=2, A=3"]
+                            S1["seg_1: C=4, B=5"]
+                        end
+                        subgraph After
+                            SC["compacted_seg: A=3, B=5, C=4"]
+                        end
+                        Before --> Compact["Compaction Thread"]
+                        Compact --> After
+                </div>
+            </div>
+
+            <pre class="mt-4"><code class="language-java">// Suggested keydir data model adjustments
+public Map&lt;String, keydirEntry&gt; snapshot() {
+    return new HashMap<>(map); 
+}</code></pre>
+
+            <h3 class="text-xl font-semibold text-slate-800 mt-8 mb-3">5.2 🔴 Hint Files (Required)</h3>
+            <p class="mb-4 text-slate-600 text-sm">A sidecar file for each segment containing key metadata (no values) to drastically improve startup restoration.</p>
+            <pre><code>┌──────────────┬──────────────┬──────────────┬──────────────┬───────────┐
+│  timestamp   │   keySize    │  valueSize   │  valuePos    │    key    │
+│   8 bytes    │   4 bytes    │   4 bytes    │   8 bytes    │  N bytes  │
+│   (long)     │   (int)      │   (int)      │   (long)     │  (bytes)  │
+└──────────────┴──────────────┴──────────────┴──────────────┴───────────┘</code></pre>
+        </section>
+
+        <!-- Section 6 -->
+        <section class="mb-10">
+            <h2 class="text-2xl font-bold text-slate-900 mb-4 pb-2 border-b border-slate-100">6. Architecture Diagram — Full System</h2>
+            
+            <div class="my-6 p-4 bg-slate-50 rounded-lg border border-slate-100 flex justify-center overflow-x-auto">
+                <div class="mermaid">
+                    flowchart TB
+                        subgraph K8s Cluster
+                            subgraph Weather Stations
+                                WS1["Station 1"]
+                                WS2["Station 2"]
+                                WSn["Station N (×10)"]
+                            end
+
+                            subgraph Kafka
+                                ZK["Zookeeper"]
+                                KB["Kafka Broker"]
+                                WT["weather-topic"]
+                                RT["rain-alerts-topic"]
+                            end
+
+                            subgraph Central Station
+                                KConsumer["Kafka Consumer"]
+                                RainProc["Rain Trigger Processor"]
+                                BCEngine["Bitcask Riak Engine"]
+                                PArchiver["Parquet Archiver"]
+                                APIServer["BitCask HTTP Server"]
+                            end
+
+                            subgraph Storage ["Shared PV"]
+                                DataDir["data/ (segments)"]
+                                CompDir["compaction/"]
+                                PQDir["parquet/"]
+                            end
+
+                            subgraph Analytics
+                                ES["ElasticSearch"]
+                                KIB["Kibana"]
+                            end
+                        end
+
+                        CLI["bitcask_client.sh"]
+
+                        WS1 & WS2 & WSn -->|produce| WT
+                        WT -->|consume| KConsumer
+                        KConsumer --> BCEngine
+                        KConsumer --> PArchiver
+                        KConsumer --> RainProc
+                        RainProc -->|humidity > 70%| RT
+                        BCEngine --> DataDir
+                        BCEngine --> CompDir
+                        PArchiver --> PQDir
+                        PQDir --> ES --> KIB
+                        CLI -->|HTTP| APIServer
+                        APIServer --> BCEngine
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 7 & 8 Combined for flow -->
+        <section class="mb-6">
+            <h2 class="text-2xl font-bold text-slate-900 mb-4 pb-2 border-b border-slate-100">7. Compilation & Verification</h2>
+            <pre><code class="language-bash"># Run standard workspace package compilation phases
+mvn clean package -pl central-station -am
+
+# Start application process profile tracking tools
+java -XX:StartFlightRecording=duration=60s,filename=recording.jfr \
+     -jar central-station/target/central-station-1.0-SNAPSHOT.jar</code></pre>
+        </section>
+
+    </div>
+
+    <!-- Script block to automatically render all charts asynchronously on document load -->
+    <script>
+        document.addEventListener("DOMContentLoaded", function() {
+            mermaid.initialize({
+                startOnLoad: true,
+                theme: 'compile',
+                securityLevel: 'loose',
+                flowchart: {
+                    useMaxWidth: true,
+                    htmlLabels: true
+                }
+            });
+        });
+    </script>
+</body>
+</html>
