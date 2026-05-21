@@ -23,8 +23,8 @@ services:
 
   weather-station:
     build:
-      context: ./weather-station
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: weather-station/Dockerfile
     depends_on:
       - kafka
     environment:

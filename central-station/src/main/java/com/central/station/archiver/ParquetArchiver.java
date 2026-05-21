@@ -9,12 +9,12 @@ import java.time.ZonedDateTime;
 import org.duckdb.DuckDBAppender;
 import org.duckdb.DuckDBConnection;
 
-class ParquetArchiver {
+public class ParquetArchiver {
     private Connection connection;
     private int recordCounter = 0;
-    private final int MAX_BATCH_SIZE = 10000;
+    private final int MAX_BATCH_SIZE = 100;
     private long batchStartTime = 0;
-    private final long MAX_BATCH_TIME_MS = 5 * 60 * 1000;
+    private final long MAX_BATCH_TIME_MS = 30 * 1000;
     private final String PARQUET_BASE_PATH;
 
     public ParquetArchiver(String parquetBasePath) {
