@@ -23,7 +23,7 @@ public class BitcaskRiak {
     private final KeyDir keyDir;
     private final SegmentManager segmentManager;
     private final Path storageDir;
-    private final long MAX_SEGMENT_SIZE = 1024 * 1024 * 10; // 10 MB Threshold
+    private final long MAX_SEGMENT_SIZE = 1024 * 1; // 1 KB Threshold
     private final ScheduledExecutorService compactionScheduler;
 
     public BitcaskRiak(String dataDirectory) {
