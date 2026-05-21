@@ -10,7 +10,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import com.central.station.bitcask.compaction.Compactor;
-import com.central.station.bitcask.exception.DatabaseException;
+import com.central.station.bitcask.exception.BitcaskException;
 import com.central.station.bitcask.format.RecordSerializer;
 import com.central.station.bitcask.index.KeyDir;
 import com.central.station.bitcask.model.DataRecord;
@@ -47,7 +47,7 @@ public class BitcaskRiak {
             this.compactionScheduler.scheduleAtFixedRate(new Compactor(segmentManager, keyDir, storageDir), 1, 1, TimeUnit.MINUTES);
 
         } catch (IOException e) {
-            throw new DatabaseException("Failed to initialize Bitcask Engine.", e);
+            throw new BitcaskException("Failed to initialize Bitcask Engine.", e);
         }
 
     }
@@ -79,7 +79,7 @@ public class BitcaskRiak {
             keyDir.put(key, entry);
 
         } catch (IOException e) {
-            throw new DatabaseException("Failed to write key '" + key + "'", e);
+            throw new BitcaskException("Failed to write key '" + key + "'", e);
         }
     }
 
@@ -97,12 +97,16 @@ public class BitcaskRiak {
         try {
             return targetSegment.readValue(entry.valuePos(), entry.valueSize());
         } catch (IOException e) {
-            throw new DatabaseException("Failed to read key '" + key + "'", e);
+            throw new BitcaskException("Failed to read key '" + key + "'", e);
         }
     }
 
     public void close() {
         compactionScheduler.shutdown();
+    }
+
+    public java.util.Set<String> getAllKeys() {
+        return keyDir.getKeys();
     }
 
 }

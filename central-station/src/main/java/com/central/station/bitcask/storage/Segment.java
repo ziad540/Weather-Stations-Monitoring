@@ -114,7 +114,7 @@ public class Segment {
     }
 
     // iterate through segment file to rebuild keydir on startup
-    public void recoverInto(KeyDir keyDir) throws IOException {
+    private void recoverInto(KeyDir keyDir) throws IOException {
         long currentPos = 0;
         long fileSize = channel.size();
         ByteBuffer headerBuffer = ByteBuffer.allocate(RecordSerializer.DATA_HEADER_SIZE);

@@ -71,15 +71,15 @@ public class SegmentManager {
                 .collect(Collectors.toList());
     }
 
-    // // Safely deletes old segments after compaction
-    // public void deleteSegment(int fileId) throws IOException {
-    //     Segment seg = segments.remove(fileId);
-    //     if (seg != null) {
-    //         seg.close();
-    //         Files.deleteIfExists(seg.getFilePath());
-    //         Files.deleteIfExists(seg.getFilePath().resolveSibling(String.format("segment_%05d.hint", fileId)));
-    //     }
-    // }
+    // Safely deletes old segments after compaction
+    public void deleteSegment(int fileId) throws IOException {
+        Segment seg = segments.remove(fileId);
+        if (seg != null) {
+            seg.close();
+            Files.deleteIfExists(seg.getFilePath());
+            Files.deleteIfExists(seg.getFilePath().resolveSibling(String.format("segment_%05d.hint", fileId)));
+        }
+    }
 
     public Segment getActiveSegment() {
         return activeSegment;

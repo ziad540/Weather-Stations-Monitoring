@@ -16,7 +16,6 @@ import com.central.station.bitcask.model.KeyDirEntry;
 import com.central.station.bitcask.storage.Segment;
 import com.central.station.bitcask.storage.SegmentManager;
 
-// implement runnable for background compaction thread
 public class Compactor implements Runnable {
 
     private final SegmentManager segmentManager;
@@ -31,21 +30,23 @@ public class Compactor implements Runnable {
 
     @Override
     public void run() {
-        // get old segment (except the active one)
-        List<Segment> immutableSegments = segmentManager.getImmutableSegments();
-        if (immutableSegments.isEmpty()) {
-            return; // no segments to compact
-        }
-        System.out.println("Compaction started on" + immutableSegments.size() + " segments.");
-
         try {
-            // create new active segment for our compacted data
+            // 1. Get old segments (exclude the active writer)
+            List<Segment> immutableSegments = segmentManager.getImmutableSegments();
+            if (immutableSegments.isEmpty()) {
+                return;
+            }
+
+            System.out.println("Compaction started on " + immutableSegments.size() + " segments...");
+
+            // 2. Create a new active segment specifically for our compacted data
             Segment compactedSegment = segmentManager.createNewSegment();
 
-            // open a hint file matching the new compacted segment
+            // 3. Open a Hint File matching the new compacted segment
             Path hintFilePath = storageDir.resolve(String.format("segment_%05d.hint", compactedSegment.getFileId()));
 
             try (FileChannel hintChannel = FileChannel.open(hintFilePath, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
+
                 for (Segment oldSegment : immutableSegments) {
                     long currentPos = 0;
                     long fileSize = oldSegment.getSize();
@@ -64,44 +65,47 @@ public class Compactor implements Runnable {
                         long valuePos = keyPos + keySize;
                         long nextRecordPos = valuePos + valueSize;
 
-                        // end of valid data
                         if (nextRecordPos > fileSize) {
-                            System.out.println("Warning: Corrupted tail detected in segment" + oldSegment.getFileId() + ". Skipping");
-                            break;
+                            break; // End of valid data
                         }
-
                         ByteBuffer keyBuffer = ByteBuffer.allocate(keySize);
                         oldSegment.readRaw(keyBuffer, keyPos);
                         String key = new String(keyBuffer.array(), StandardCharsets.UTF_8);
 
-                        // check if this record is still valid (not overwritten by newer record in other segment)
+                        // Check RAM to see if THIS exact record is still the most recent version!
                         KeyDirEntry currentRamEntry = keyDir.get(key);
                         if (currentRamEntry != null
                                 && currentRamEntry.fileId() == oldSegment.getFileId()
                                 && currentRamEntry.valuePos() == valuePos) {
 
-                            // valid record, copy to new segment and write hint
-                            byte[] value = oldSegment.readValue(valuePos, valueSize);
-                            DataRecord valiDataRecord = new DataRecord(timestamp, keySize, valueSize, keyBuffer.array(), value);
+                            // It is valid! Read the value and copy it.
+                            byte[] valueBytes = oldSegment.readValue(valuePos, valueSize);
+                            DataRecord validRecord = new DataRecord(timestamp, keySize, valueSize, keyBuffer.array(), valueBytes);
 
-                            // append to new segment
-                            KeyDirEntry newEntry = compactedSegment.append(valiDataRecord);
+                            // Append to compacted segment
+                            KeyDirEntry newEntry = compactedSegment.append(validRecord);
 
-                            // write hint record
+                            // Write strictly coordinates to the Hint File
                             HintRecord hintRecord = new HintRecord(timestamp, keySize, valueSize, newEntry.valuePos(), keyBuffer.array());
                             hintChannel.write(ByteBuffer.wrap(RecordSerializer.serializeHintRecord(hintRecord)));
 
-                            // update RAM to point to new location
+                            // Update RAM instantly so readers switch to the new file
                             keyDir.put(key, newEntry);
                         }
-                        currentPos = nextRecordPos; // jump to next record
+                        currentPos = nextRecordPos;
                     }
                 }
-            } catch (Exception e) {
-                System.err.println("Compaction failed: " + e.getMessage());
             }
+
+            // 4. Safely delete the old segments to free up disk space!
+            for (Segment oldSegment : immutableSegments) {
+                segmentManager.deleteSegment(oldSegment.getFileId());
+            }
+
+            System.out.println("Compaction complete. Reclaimed disk space.");
+
         } catch (IOException e) {
-            System.err.println("Failed to create new segment for compaction: " + e.getMessage());
+            System.err.println("Compaction failed: " + e.getMessage());
         }
     }
 }

@@ -16,6 +16,8 @@ public class KeyDir {
         map.put(key, value);
     }
 
-    // update the keydir entry for a key (used during compaction)
-    // check the timestamp of the entry in the keydir
+    public java.util.Set<String> getKeys() {
+        return map.keySet();
+    }
+
 }
