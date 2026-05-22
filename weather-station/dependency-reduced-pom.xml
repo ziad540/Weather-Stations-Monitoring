@@ -21,7 +21,7 @@
             <configuration>
               <transformers>
                 <transformer>
-                  <mainClass>com.weather.StationLauncher</mainClass>
+                  <mainClass>com.weather.WeatherStation</mainClass>
                 </transformer>
               </transformers>
               <filters>

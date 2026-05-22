@@ -1,0 +1,25 @@
+# 1. Claim for the Bitcask LSM Engine
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bitcask-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+
+# 2. Claim for the Parquet Archiver
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: parquet-pvc
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 1Gi
