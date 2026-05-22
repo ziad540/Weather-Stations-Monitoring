@@ -30,7 +30,7 @@ public class ParquetArchiver {
 
     private void initializeStagingTable() throws Exception {
         String createTableSQL = "CREATE TABLE staging_weather (" +
-                "station_id VARCHAR, " +
+                "station_id BIGINT, " +
                 "timestamp BIGINT, " +
                 "temperature DOUBLE, " +
                 "battery_status VARCHAR, " +
@@ -42,7 +42,7 @@ public class ParquetArchiver {
         connection.createStatement().execute(createTableSQL);
     }
 
-    public synchronized boolean processRecord(String stationId, long timestampSeconds, double temperature, double humidity,
+    public synchronized boolean processRecord(long stationId, long timestampSeconds, double temperature, double humidity,
             String batteryStatus) throws Exception {
         if (recordCounter == 0) {
             this.batchStartTime = System.currentTimeMillis();
@@ -69,7 +69,7 @@ public class ParquetArchiver {
         return false;
     }
 
-    private void insertIntoStaging(String stationId, long timestamp, double temperature,
+    private void insertIntoStaging(long stationId, long timestamp, double temperature,
             String batteryStatus, double humidity, int year, int month, int day) throws Exception {
         try (DuckDBAppender appender = ((DuckDBConnection) connection).createAppender(DuckDBConnection.DEFAULT_SCHEMA,
                 "staging_weather")) {

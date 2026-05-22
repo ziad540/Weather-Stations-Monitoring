@@ -100,7 +100,7 @@ public class CentralStationApp {
                             continue;
                         }
 
-                        String stationId = String.valueOf(payload.get("station_id").asInt());
+                        long stationId = payload.get("station_id").asLong();
                         long timestampSeconds = payload.get("status_timestamp").asLong();
                         String batteryStatus = payload.get("battery_status").asText();
                         JsonNode weather = payload.get("weather");
@@ -148,7 +148,7 @@ public class CentralStationApp {
                             continue;
                         }
 
-                        String stationId = String.valueOf(payload.get("station_id").asInt());
+                        long stationId = payload.get("station_id").asLong();
                         String bitcaskKey = "station_" + stationId;
 
                         // Write to the physical disk (and RAM)
