@@ -1,0 +1,530 @@
+# ============================================================
+# Weather Stations Monitoring — Kubernetes Deployment
+# ============================================================
+# Components:
+#   - Kafka (1 pod, KRaft mode — no Zookeeper needed) + Topic Init Job
+#   - Weather Stations StatefulSet (10 replicas, auto-assigned IDs)
+#   - Central Station (1 pod, BitCask API on port 8080)
+#   - Elasticsearch (1 pod, port 9200)
+#   - Kibana (1 pod, NodePort 30561)
+#   - Shared storage PVCs: BitCask, Parquet, Elasticsearch data
+#
+# Dependency chain (enforced via init containers):
+#   Kafka (KRaft, self-contained) → kafka-init → Weather Stations, Central Station
+#   Elasticsearch → Kibana, Central Station
+# ============================================================
+
+---
+# ======================== Kafka (KRaft mode) ========================
+# apache/kafka:3.7.0 runs in KRaft mode by default — no Zookeeper needed.
+# CLUSTER_ID must be a valid base64-encoded 16-byte UUID.
+# Generate one with: kafka-storage.sh random-uuid
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka
+  labels:
+    app: kafka
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kafka
+  template:
+    metadata:
+      labels:
+        app: kafka
+    spec:
+      containers:
+        - name: kafka
+          image: apache/kafka:3.7.0
+          ports:
+            - containerPort: 9092
+          env:
+            # KRaft: this node is both controller and broker
+            - name: KAFKA_NODE_ID
+              value: "1"
+            - name: KAFKA_PROCESS_ROLES
+              value: "broker,controller"
+
+            # Listeners:
+            #   PLAINTEXT  → client-facing on 9092
+            #   CONTROLLER → internal KRaft consensus on 9093
+            - name: KAFKA_LISTENERS
+              value: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
+            - name: KAFKA_ADVERTISED_LISTENERS
+              value: "PLAINTEXT://kafka:9092"
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"
+            - name: KAFKA_CONTROLLER_LISTENER_NAMES
+              value: "CONTROLLER"
+            - name: KAFKA_INTER_BROKER_LISTENER_NAME
+              value: "PLAINTEXT"
+
+            # KRaft quorum — single node points to itself
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: "1@localhost:9093"
+
+            # Cluster ID — fixed so restarts don't regenerate it
+            # (valid base64url-encoded 16-byte UUID)
+            - name: KAFKA_CLUSTER_ID
+              value: "MkU3OEVBNTcwNTJENDM2Qg"
+
+            # Broker settings
+            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+              value: "1"
+            - name: KAFKA_AUTO_CREATE_TOPICS_ENABLE
+              value: "false"
+            - name: KAFKA_LOG_DIRS
+              value: "/var/lib/kafka/data"
+
+          readinessProbe:
+            tcpSocket:
+              port: 9092
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: 9092
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "200m"
+            limits:
+              memory: "1Gi"
+              cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+spec:
+  selector:
+    app: kafka
+  ports:
+    - name: plaintext
+      port: 9092
+      targetPort: 9092
+
+---
+# ======================== Kafka Topic Init Job ========================
+# Depends on: Kafka
+# Uses the same apache/kafka:3.7.0 image — kafka-topics.sh is included.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-init
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: wait-for-kafka
+          image: busybox:1.36
+          command:
+            [
+              "sh",
+              "-c",
+              'echo "Waiting for Kafka..."; until nc -z kafka 9092; do sleep 2; done; echo "Kafka is ready!"',
+            ]
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "50m"
+            limits:
+              memory: "64Mi"
+              cpu: "100m"
+      containers:
+        - name: kafka-init
+          image: apache/kafka:3.7.0
+          command:
+            - bash
+            - -c
+            - |
+              echo 'Creating topics...'
+              /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --bootstrap-server kafka:9092 --partitions 10 --replication-factor 1 --topic weather-readings
+              /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --bootstrap-server kafka:9092 --partitions 1  --replication-factor 1 --topic rain-alerts
+              /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --bootstrap-server kafka:9092 --partitions 1  --replication-factor 1 --topic dead-letters
+              /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --bootstrap-server kafka:9092 --partitions 1  --replication-factor 1 --topic invalid-messages
+              echo 'All topics created successfully.'
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+      restartPolicy: OnFailure
+  backoffLimit: 5
+
+---
+# ======================== Weather Stations (StatefulSet) ========================
+# Depends on: Kafka
+# A single StatefulSet with 10 replicas. Each pod gets a stable hostname:
+#   weather-station-0, weather-station-1, ..., weather-station-9
+#
+# The WeatherStation Java app automatically resolves its station ID from
+# the hostname ordinal: ordinal 0 → station_id 1, ordinal 9 → station_id 10.
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: weather-station
+  labels:
+    app: weather-station
+spec:
+  clusterIP: None # Headless service required by StatefulSet
+  selector:
+    app: weather-station
+  ports:
+    - port: 80
+      name: dummy
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: weather-station
+  labels:
+    app: weather-station
+spec:
+  serviceName: weather-station
+  replicas: 10
+  selector:
+    matchLabels:
+      app: weather-station
+  template:
+    metadata:
+      labels:
+        app: weather-station
+    spec:
+      initContainers:
+        - name: wait-for-kafka
+          image: busybox:1.36
+          command:
+            [
+              "sh",
+              "-c",
+              'echo "Waiting for Kafka..."; until nc -z kafka 9092; do sleep 2; done; echo "Kafka is ready!"',
+            ]
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "50m"
+            limits:
+              memory: "64Mi"
+              cpu: "100m"
+      containers:
+        - name: weather-station
+          image: weather-station:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "kafka:9092"
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "250m"
+
+---
+# ======================== Elasticsearch ========================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: elasticsearch
+  labels:
+    app: elasticsearch
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: elasticsearch
+  template:
+    metadata:
+      labels:
+        app: elasticsearch
+    spec:
+      containers:
+        - name: elasticsearch
+          image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+          ports:
+            - containerPort: 9200
+          env:
+            - name: discovery.type
+              value: "single-node"
+            - name: xpack.security.enabled
+              value: "false"
+            - name: ES_JAVA_OPTS
+              value: "-Xms512m -Xmx512m"
+          readinessProbe:
+            httpGet:
+              path: /_cluster/health
+              port: 9200
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /_cluster/health
+              port: 9200
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: es-data
+              mountPath: /usr/share/elasticsearch/data
+          resources:
+            requests:
+              memory: "1Gi"
+              cpu: "250m"
+            limits:
+              memory: "2Gi"
+              cpu: "500m"
+      volumes:
+        - name: es-data
+          persistentVolumeClaim:
+            claimName: elasticsearch-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: elasticsearch
+spec:
+  selector:
+    app: elasticsearch
+  ports:
+    - port: 9200
+      targetPort: 9200
+
+---
+# ======================== Central Station ========================
+# Depends on: Kafka AND Elasticsearch
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: central-station
+  labels:
+    app: central-station
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: central-station
+  template:
+    metadata:
+      labels:
+        app: central-station
+    spec:
+      initContainers:
+        - name: wait-for-kafka
+          image: busybox:1.36
+          command:
+            [
+              "sh",
+              "-c",
+              'echo "Waiting for Kafka..."; until nc -z kafka 9092; do sleep 2; done; echo "Kafka is ready!"',
+            ]
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "50m"
+            limits:
+              memory: "64Mi"
+              cpu: "100m"
+        - name: wait-for-elasticsearch
+          image: busybox:1.36
+          command:
+            [
+              "sh",
+              "-c",
+              'echo "Waiting for Elasticsearch..."; until nc -z elasticsearch 9200; do sleep 2; done; echo "Elasticsearch is ready!"',
+            ]
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "50m"
+            limits:
+              memory: "64Mi"
+              cpu: "100m"
+      containers:
+        - name: central-station
+          image: central-station:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:StartFlightRecording=settings=profile,duration=60s,filename=/data/profile.jfr,jdk.FileWrite#threshold=0ms,jdk.FileRead#threshold=0ms,jdk.SocketRead#threshold=0ms,jdk.SocketWrite#threshold=0ms"
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "kafka:9092"
+            - name: ELASTICSEARCH_HOST
+              value: "elasticsearch"
+            - name: ELASTICSEARCH_PORT
+              value: "9200"
+            - name: PARQUET_DIR
+              value: "/data/parquet"
+            - name: BITCASK_DIR
+              value: "/data/bitcask"
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          volumeMounts:
+            - name: parquet-storage
+              mountPath: /data/parquet
+            - name: bitcask-storage
+              mountPath: /data/bitcask
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "200m"
+            limits:
+              memory: "1Gi"
+              cpu: "500m"
+      volumes:
+        - name: parquet-storage
+          persistentVolumeClaim:
+            claimName: parquet-pvc
+        - name: bitcask-storage
+          persistentVolumeClaim:
+            claimName: bitcask-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: central-station
+spec:
+  selector:
+    app: central-station
+  ports:
+    - port: 8080
+      targetPort: 8080
+
+---
+# ======================== Kibana ========================
+# Depends on: Elasticsearch
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kibana
+  labels:
+    app: kibana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kibana
+  template:
+    metadata:
+      labels:
+        app: kibana
+    spec:
+      initContainers:
+        - name: wait-for-elasticsearch
+          image: busybox:1.36
+          command:
+            [
+              "sh",
+              "-c",
+              'echo "Waiting for Elasticsearch..."; until nc -z elasticsearch 9200; do sleep 2; done; echo "Elasticsearch is ready!"',
+            ]
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "50m"
+            limits:
+              memory: "64Mi"
+              cpu: "100m"
+      containers:
+        - name: kibana
+          image: docker.elastic.co/kibana/kibana:8.13.4
+          ports:
+            - containerPort: 5601
+          env:
+            - name: ELASTICSEARCH_HOSTS
+              value: "http://elasticsearch:9200"
+          readinessProbe:
+            httpGet:
+              path: /api/status
+              port: 5601
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/status
+              port: 5601
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "200m"
+            limits:
+              memory: "1Gi"
+              cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kibana
+spec:
+  type: NodePort
+  selector:
+    app: kibana
+  ports:
+    - port: 5601
+      targetPort: 5601
+      nodePort: 30561 # Access Kibana UI at http://<node-ip>:30561
+
+---
+# ======================== Shared Storage PVCs ========================
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bitcask-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: parquet-pvc
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: elasticsearch-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi

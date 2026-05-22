@@ -10,6 +10,7 @@ import org.duckdb.DuckDBAppender;
 import org.duckdb.DuckDBConnection;
 
 public class ParquetArchiver {
+
     private Connection connection;
     private int recordCounter = 0;
     private final int MAX_BATCH_SIZE = 100;
@@ -29,20 +30,21 @@ public class ParquetArchiver {
     }
 
     private void initializeStagingTable() throws Exception {
-        String createTableSQL = "CREATE TABLE staging_weather (" +
-                "station_id VARCHAR, " +
-                "timestamp BIGINT, " +
-                "temperature DOUBLE, " +
-                "battery_status VARCHAR, " +
-                "humidity DOUBLE, " +
-                "year INT, " +
-                "month INT, " +
-                "day INT" +
-                ")";
+        String createTableSQL = "CREATE TABLE staging_weather ("
+                + "s_no BIGINT, "
+                + "station_id BIGINT, "
+                + "timestamp BIGINT, "
+                + "temperature DOUBLE, "
+                + "battery_status VARCHAR, "
+                + "humidity DOUBLE, "
+                + "year INT, "
+                + "month INT, "
+                + "day INT"
+                + ")";
         connection.createStatement().execute(createTableSQL);
     }
 
-    public synchronized void processRecord(String stationId, long timestampSeconds, double temperature, double humidity,
+    public synchronized void processRecord(long s_no, Long stationId, long timestampSeconds, double temperature, double humidity,
             String batteryStatus) throws Exception {
         if (recordCounter == 0) {
             this.batchStartTime = System.currentTimeMillis();
@@ -55,7 +57,7 @@ public class ParquetArchiver {
         int month = dateTime.getMonthValue();
         int day = dateTime.getDayOfMonth();
 
-        insertIntoStaging(stationId, timestampSeconds, temperature, batteryStatus, humidity, year, month, day);
+        insertIntoStaging(s_no, stationId, timestampSeconds, temperature, batteryStatus, humidity, year, month, day);
         recordCounter++;
 
         long remainingTime = MAX_BATCH_TIME_MS - (System.currentTimeMillis() - batchStartTime);
@@ -67,11 +69,13 @@ public class ParquetArchiver {
         }
     }
 
-    private void insertIntoStaging(String stationId, long timestamp, double temperature,
+    private void insertIntoStaging(long s_no, Long stationId, long timestamp, double temperature,
             String batteryStatus, double humidity, int year, int month, int day) throws Exception {
         try (DuckDBAppender appender = ((DuckDBConnection) connection).createAppender(DuckDBConnection.DEFAULT_SCHEMA,
                 "staging_weather")) {
+
             appender.beginRow();
+            appender.append(s_no);
             appender.append(stationId);
             appender.append(timestamp);
             appender.append(temperature);
@@ -85,8 +89,8 @@ public class ParquetArchiver {
     }
 
     private void flushToParquet() throws Exception {
-        String exportSQL = "COPY staging_weather TO '" + PARQUET_BASE_PATH + "' " +
-                "(FORMAT PARQUET, PARTITION_BY (year, month, day, station_id), APPEND)";
+        String exportSQL = "COPY staging_weather TO '" + PARQUET_BASE_PATH + "' "
+                + "(FORMAT PARQUET, PARTITION_BY (year, month, day, station_id), APPEND)";
         connection.createStatement().execute(exportSQL);
     }
 

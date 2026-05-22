@@ -1,0 +1,26 @@
+# Stage 1: Build
+FROM maven:3.9.6-eclipse-temurin-21-alpine AS build
+WORKDIR /app
+
+COPY pom.xml .
+COPY central-station/pom.xml ./central-station/
+
+WORKDIR /app/central-station
+RUN mvn dependency:resolve-plugins dependency:resolve -B
+
+COPY central-station/src ./src
+RUN mvn clean package -DskipTests -B
+
+# Stage 2: Runtime
+# Must use Debian (not Alpine) — DuckDB's native .so requires libstdc++
+# which is not available in Alpine's musl-based libc environment.
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+
+COPY --from=build /app/central-station/target/central-station-*.jar app.jar
+
+ENV JAVA_OPTS="-Xms512m -Xmx1g -XX:+UseG1GC"
+
+EXPOSE 8080
+
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]

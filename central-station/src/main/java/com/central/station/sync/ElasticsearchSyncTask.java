@@ -55,7 +55,8 @@ public class ElasticsearchSyncTask implements Runnable {
             int count = 0;
 
             while (rs.next()) {
-                String stationId = rs.getString("station_id");
+                long s_no = rs.getLong("s_no");
+                Long stationId = rs.getLong("station_id");
                 long timestamp = rs.getLong("timestamp");
                 double temperature = rs.getDouble("temperature");
                 String batteryStatus = rs.getString("battery_status");
@@ -70,8 +71,8 @@ public class ElasticsearchSyncTask implements Runnable {
                         .format("{ \"index\" : { \"_index\" : \"weather_data\", \"_id\" : \"%s\" } }%n", uniqueId);
 
                 String document = String.format(
-                        "{ \"station_id\": \"%s\", \"timestamp\": %d, \"temperature\": %f, \"battery_status\": \"%s\", \"humidity\": %f, \"year\": %d, \"month\": %d, \"day\": %d }%n",
-                        stationId, timestamp, temperature, batteryStatus, humidity, year, month, day);
+                        "{ \"s_no\": %d, \"station_id\": \"%d\", \"timestamp\": %d, \"temperature\": %f, \"battery_status\": \"%s\", \"humidity\": %f, \"year\": %d, \"month\": %d, \"day\": %d }%n",
+                        s_no, stationId, timestamp, temperature, batteryStatus, humidity, year, month, day);
 
                 bulkRequestBody.append(actionMetaData);
                 bulkRequestBody.append(document);
