@@ -1,5 +1,10 @@
 package com.central.station.sync;
 
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
+
 import org.apache.http.HttpEntity;
 import org.apache.http.HttpHost;
 import org.apache.http.entity.ContentType;
@@ -7,11 +12,6 @@ import org.apache.http.entity.StringEntity;
 import org.elasticsearch.client.Request;
 import org.elasticsearch.client.Response;
 import org.elasticsearch.client.RestClient;
-
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.ResultSet;
-import java.sql.Statement;
 
 public class ElasticsearchSyncTask implements Runnable {
 
@@ -35,18 +35,17 @@ public class ElasticsearchSyncTask implements Runnable {
     public void run() {
         System.out.println("Starting Elasticsearch sync task...");
 
-        try (Connection connection = DriverManager.getConnection("jdbc:duckdb:");
-                RestClient restClient = RestClient.builder(new HttpHost(esHostName, esPort, "http")).build()) {
+        try (Connection connection = DriverManager.getConnection("jdbc:duckdb:"); RestClient restClient = RestClient.builder(new HttpHost(esHostName, esPort, "http")).build()) {
 
             Statement stmt = connection.createStatement();
 
             ResultSet rs;
             try {
 
-                String exportSQL = "SELECT * FROM read_parquet('" + parquetBasePath + "/*/*/*/*/*.parquet') " +
-                        "WHERE timestamp >= (current_epoch() - 300);";
+                String exportSQL = "SELECT * FROM read_parquet('" + parquetBasePath + "/**/*.parquet');";
 
                 rs = stmt.executeQuery(exportSQL);
+                System.out.println(rs.getMetaData().getColumnCount() + " columns found in Parquet files.");
             } catch (Exception e) {
                 System.out.println("No parquet files found or error reading them: " + e.getMessage());
                 return;

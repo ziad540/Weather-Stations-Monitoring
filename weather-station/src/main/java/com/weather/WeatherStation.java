@@ -1,13 +1,20 @@
 package com.weather;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.apache.kafka.clients.producer.*;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Random;
+
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringSerializer;
-import java.util.*;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 public class WeatherStation {
 
-    private final long stationId;
+    private final int stationId;
     private long sequenceNumber = 1;
     private final Random random = new Random();
     private final ObjectMapper mapper = new ObjectMapper();
@@ -17,7 +24,7 @@ public class WeatherStation {
     private static final String DEAD_LETTER   = "dead-letters";
     private static final String INVALID_TOPIC = "invalid-messages";
 
-    public WeatherStation(long stationId) {
+    public WeatherStation(int stationId) {
         this.stationId = stationId;
 
         Properties props = new Properties();
@@ -121,7 +128,7 @@ public class WeatherStation {
     }
 
     public static void main(String[] args) throws Exception {
-        long stationId = args.length > 0 ? Long.parseLong(args[0]) : 1L;
+        int stationId = args.length > 0 ? Integer.parseInt(args[0]) : 1;
         new WeatherStation(stationId).run();
     }
 }
