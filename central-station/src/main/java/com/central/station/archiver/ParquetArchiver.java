@@ -42,7 +42,7 @@ public class ParquetArchiver {
         connection.createStatement().execute(createTableSQL);
     }
 
-    public synchronized void processRecord(String stationId, long timestampSeconds, double temperature, double humidity,
+    public synchronized boolean processRecord(String stationId, long timestampSeconds, double temperature, double humidity,
             String batteryStatus) throws Exception {
         if (recordCounter == 0) {
             this.batchStartTime = System.currentTimeMillis();
@@ -64,7 +64,9 @@ public class ParquetArchiver {
             clearStagingTable();
             recordCounter = 0;
             this.batchStartTime = 0;
+            return true;
         }
+        return false;
     }
 
     private void insertIntoStaging(String stationId, long timestamp, double temperature,
