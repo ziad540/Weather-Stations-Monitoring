@@ -2,6 +2,7 @@ package com.central.station;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.ExecutorService;
@@ -12,7 +13,10 @@ import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
+import org.apache.kafka.common.TopicPartition;
 
 import com.central.station.api.BitCaskServer;
 import com.central.station.archiver.ParquetArchiver;
@@ -89,6 +93,8 @@ public class CentralStationApp {
         KafkaConsumer<String, String> consumer = new KafkaConsumer<>(createConsumerProps("central-archiver-group"));
         consumer.subscribe(List.of("weather-readings"));
 
+        boolean success = false;
+
         try {
             while (true) {
                 ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(100));
@@ -115,15 +121,18 @@ public class CentralStationApp {
                                 stationId, timestampSeconds,
                                 weather.get("temperature").asDouble(),
                                 weather.get("humidity").asDouble(),
-                                batteryStatus
-                        );
+                                batteryStatus);
+                        if (success) {
+                            System.out.println("Batch archived to Parquet. Committing offsets...");
+                            TopicPartition topicPartition = new TopicPartition(record.topic(), record.partition());
+                            OffsetAndMetadata offsetMeta = new OffsetAndMetadata(record.offset() + 1);
+                            consumer.commitSync(Collections.singletonMap(topicPartition, offsetMeta));
+                        }
                     } catch (Exception e) {
                         System.err.println("Archiver parse error: " + e.getMessage());
                     }
                 }
 
-                // TODO: Manual Offset Commit for Archiver (e.g., after batch completes)
-                // consumer.commitSync(); 
             }
         } finally {
             consumer.close();
@@ -159,7 +168,8 @@ public class CentralStationApp {
                     }
 
                     // BITCASK APPROACH 2: Batch Synchronous Commit
-                    // Tells Kafka: "The disk flush succeeded for all records. Move the bookmark forward."
+                    // Tells Kafka: "The disk flush succeeded for all records. Move the bookmark
+                    // forward."
                     consumer.commitSync();
 
                 } catch (Exception e) {

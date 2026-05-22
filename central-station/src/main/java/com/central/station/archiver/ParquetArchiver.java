@@ -66,7 +66,9 @@ public class ParquetArchiver {
             clearStagingTable();
             recordCounter = 0;
             this.batchStartTime = 0;
+            return true;
         }
+        return false;
     }
 
     private void insertIntoStaging(long s_no, Long stationId, long timestamp, double temperature,

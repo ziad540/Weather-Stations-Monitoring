@@ -13,11 +13,15 @@ import org.elasticsearch.client.Request;
 import org.elasticsearch.client.Response;
 import org.elasticsearch.client.RestClient;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+
 public class ElasticsearchSyncTask implements Runnable {
 
     private final String parquetBasePath;
     private final String esHostName;
     private final int esPort;
+    private long maxTimestamp = 0;
 
     public ElasticsearchSyncTask(String parquetBasePath, String esHostName, int esPort) {
         this.parquetBasePath = parquetBasePath;
@@ -34,15 +38,23 @@ public class ElasticsearchSyncTask implements Runnable {
     @Override
     public void run() {
         System.out.println("Starting Elasticsearch sync task...");
+        // get the max timestamp from ES to only sync new data
+        try {
+            this.maxTimestamp = getMaxTimestampFromES(
+                    RestClient.builder(new HttpHost(esHostName, esPort, "http")).build());
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
 
-        try (Connection connection = DriverManager.getConnection("jdbc:duckdb:"); RestClient restClient = RestClient.builder(new HttpHost(esHostName, esPort, "http")).build()) {
+        try (Connection connection = DriverManager.getConnection("jdbc:duckdb:");
+                RestClient restClient = RestClient.builder(new HttpHost(esHostName, esPort, "http")).build()) {
 
             Statement stmt = connection.createStatement();
 
             ResultSet rs;
             try {
 
-                String exportSQL = "SELECT * FROM read_parquet('" + parquetBasePath + "/**/*.parquet');";
+                String exportSQL = "SELECT * FROM read_parquet('archive/**/*.parquet') WHERE timestamp > " + maxTimestamp;
 
                 rs = stmt.executeQuery(exportSQL);
                 System.out.println(rs.getMetaData().getColumnCount() + " columns found in Parquet files.");
@@ -109,5 +121,72 @@ public class ElasticsearchSyncTask implements Runnable {
         if (statusCode != 200 && statusCode != 201) {
             System.err.println("Failed to execute bulk request. Status code: " + statusCode);
         }
+    }
+
+    /*
+     * private long getMaxTimestampFromES(RestClient restClient) throws Exception {
+     * Request request = new Request("GET", "/weather_data/_search");
+     * String query =
+     * "{ \"size\": 0, \"aggs\": { \"max_timestamp\": { \"max\": { \"field\": \"timestamp\" } } } }"
+     * ;
+     * HttpEntity entity = new StringEntity(query, ContentType.APPLICATION_JSON);
+     * request.setEntity(entity);
+     * 
+     * Response response = restClient.performRequest(request);
+     * int statusCode = response.getStatusLine().getStatusCode();
+     * if (statusCode == 200) {
+     * String responseBody = new
+     * String(response.getEntity().getContent().readAllBytes());
+     * // Parse the response to extract max timestamp
+     * // This is a simplified parsing logic; in production, consider using a JSON
+     * library
+     * String marker = "\"value\":";
+     * int index = responseBody.indexOf(marker);
+     * if (index != -1) {
+     * int start = index + marker.length();
+     * int end = responseBody.indexOf(",", start);
+     * if (end == -1) {
+     * end = responseBody.indexOf("}", start);
+     * }
+     * return Long.parseLong(responseBody.substring(start, end).trim());
+     * }
+     * } else {
+     * System.err.println("Failed to get max timestamp from ES. Status code: " +
+     * statusCode);
+     * }
+     * return 0;
+     * }
+     */
+    private long getMaxTimestampFromES(RestClient restClient) throws Exception {
+        Request request = new Request("GET", "/weather_data/_search");
+        String query = "{ \"size\": 0, \"aggs\": { \"max_timestamp\": { \"max\": { \"field\": \"timestamp\" } } } }";
+        HttpEntity entity = new StringEntity(query, ContentType.APPLICATION_JSON);
+        request.setEntity(entity);
+
+        try {
+            Response response = restClient.performRequest(request);
+            int statusCode = response.getStatusLine().getStatusCode();
+
+            if (statusCode == 200) {
+                ObjectMapper mapper = new ObjectMapper();
+                JsonNode root = mapper.readTree(response.getEntity().getContent());
+
+                JsonNode valueNode = root.path("aggregations")
+                        .path("max_timestamp")
+                        .path("value");
+
+                if (valueNode.isNull() || valueNode.isMissingNode()) {
+                    System.out.println("Elasticsearch index is empty. Starting watermark from 0.");
+                    return 0;
+                }
+
+                return valueNode.asLong();
+            } else {
+                System.err.println("Failed to get max timestamp from ES. Status code: " + statusCode);
+            }
+        } catch (Exception e) {
+            System.err.println("Error querying high-watermark from ES: " + e.getMessage());
+        }
+        return 0;
     }
 }
