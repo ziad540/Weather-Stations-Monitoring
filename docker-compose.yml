@@ -43,7 +43,7 @@ services:
   weather-station:
     build:
       context: .
-      dockerfile: weather-station/Dockerfile
+      dockerfile: weather-station/Dockerfile.station
     depends_on:
       - kafka-init # Wait for the init container to finish creating the topic!
     environment:

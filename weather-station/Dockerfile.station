@@ -1,0 +1,21 @@
+# Stage 1: Build Stage
+FROM maven:3.9.6-eclipse-temurin-21-alpine AS build
+WORKDIR /app
+
+COPY pom.xml .
+COPY weather-station/pom.xml ./weather-station/
+
+WORKDIR /app/weather-station
+RUN mvn dependency:resolve-plugins dependency:resolve -B
+
+COPY weather-station/src ./src
+RUN mvn clean package -DskipTests -B
+
+# Stage 2: Create a lightweight JRE runtime image
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+
+COPY --from=build /app/weather-station/target/weather-station-*.jar app.jar
+
+ENV JAVA_OPTS="-Xms256m -Xmx512m -XX:+UseG1GC"
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]

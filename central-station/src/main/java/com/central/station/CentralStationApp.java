@@ -29,15 +29,22 @@ public class CentralStationApp {
         ObjectMapper mapper = new ObjectMapper();
 
         // 1. Initialize Subsystems
-        ParquetArchiver archiver = new ParquetArchiver("parquet_output");
-        BitcaskRiak engine = new BitcaskRiak("data");
-        BitCaskServer apiServer = new BitCaskServer(engine, 8080);
+        String parquetDir = System.getenv().getOrDefault("PARQUET_DIR", "parquet_output");
+        String bitcaskDir = System.getenv().getOrDefault("BITCASK_DIR", "data");
+        int apiPort = Integer.parseInt(System.getenv().getOrDefault("API_PORT", "8080"));
+
+        ParquetArchiver archiver = new ParquetArchiver(parquetDir);
+        BitcaskRiak engine = new BitcaskRiak(bitcaskDir);
+        BitCaskServer apiServer = new BitCaskServer(engine, apiPort);
         apiServer.start();
 
         // 2. Schedule Elasticsearch sync task
+        String esHost = System.getenv().getOrDefault("ELASTICSEARCH_HOST", "localhost");
+        int esPort = Integer.parseInt(System.getenv().getOrDefault("ELASTICSEARCH_PORT", "9200"));
+
         ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
         scheduler.scheduleAtFixedRate(
-                new ElasticsearchSyncTask("parquet_output", "localhost", 9200),
+                new ElasticsearchSyncTask(parquetDir, esHost, esPort),
                 1, 1, TimeUnit.MINUTES
         );
 
@@ -62,7 +69,8 @@ public class CentralStationApp {
      */
     private static Properties createConsumerProps(String groupId) {
         Properties props = new Properties();
-        props.put("bootstrap.servers", "localhost:9092");
+        String bootstrapServers = System.getenv().getOrDefault("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092");
+        props.put("bootstrap.servers", bootstrapServers);
         props.put("group.id", groupId);
 
         // Disable auto-commit so we can control it manually
@@ -95,12 +103,15 @@ public class CentralStationApp {
                             continue;
                         }
 
-                        String stationId = String.valueOf(payload.get("station_id").asInt());
+                        long s_no = payload.get("s_no").asLong();
+
+                        long stationId = payload.get("station_id").asLong();
                         long timestampSeconds = payload.get("status_timestamp").asLong();
                         String batteryStatus = payload.get("battery_status").asText();
                         JsonNode weather = payload.get("weather");
 
                         archiver.processRecord(
+                                s_no,
                                 stationId, timestampSeconds,
                                 weather.get("temperature").asDouble(),
                                 weather.get("humidity").asDouble(),
@@ -140,7 +151,7 @@ public class CentralStationApp {
                             continue;
                         }
 
-                        String stationId = String.valueOf(payload.get("station_id").asInt());
+                        Long stationId = payload.get("station_id").asLong();
                         String bitcaskKey = "station_" + stationId;
 
                         // Write to the physical disk (and RAM)
