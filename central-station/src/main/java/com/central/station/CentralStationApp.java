@@ -1,85 +1,162 @@
 package com.central.station;
 
-import com.central.station.archiver.ParquetArchiver;
-import com.central.station.sync.ElasticsearchSyncTask;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.Properties;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 
-import java.util.List;
-import java.util.Properties;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import com.central.station.api.BitCaskServer;
+import com.central.station.archiver.ParquetArchiver;
+import com.central.station.bitcask.BitcaskRiak;
+import com.central.station.sync.ElasticsearchSyncTask;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 public class CentralStationApp {
 
-    public static void main(String[] args) {
-        System.out.println("Starting Central Station Kafka Consumer...");
-        
-        ParquetArchiver archiver = new ParquetArchiver("parquet_output");
+    public static void main(String[] args) throws Exception {
+        System.out.println("--- Starting Central Station ---");
+
         ObjectMapper mapper = new ObjectMapper();
 
-        // Schedule Elasticsearch sync task
+        // 1. Initialize Subsystems
+        ParquetArchiver archiver = new ParquetArchiver("parquet_output");
+        BitcaskRiak engine = new BitcaskRiak("data");
+        BitCaskServer apiServer = new BitCaskServer(engine, 8080);
+        apiServer.start();
+
+        // 2. Schedule Elasticsearch sync task
         ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
-        ElasticsearchSyncTask syncTask = new ElasticsearchSyncTask("parquet_output", "localhost", 9200);
-        scheduler.scheduleAtFixedRate(syncTask, 5, 5, TimeUnit.MINUTES);
+        scheduler.scheduleAtFixedRate(
+                new ElasticsearchSyncTask("parquet_output", "localhost", 9200),
+                1, 1, TimeUnit.MINUTES
+        );
+
+        // 3. Thread Pool for our isolated Kafka Consumers
+        ExecutorService consumerThreadPool = Executors.newFixedThreadPool(2);
+
+        consumerThreadPool.submit(() -> runArchiverConsumer(archiver, mapper));
+        consumerThreadPool.submit(() -> runBitcaskConsumer(engine, mapper));
 
         // Ensure graceful shutdown
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            System.out.println("Shutting down scheduler...");
+            System.out.println("\nShutting down Central Station...");
             scheduler.shutdown();
+            consumerThreadPool.shutdownNow();
+            apiServer.stop();
         }));
+    }
 
-
+    /**
+     * Helper to create Kafka properties with a specific Group ID and MANUAL
+     * commits.
+     */
+    private static Properties createConsumerProps(String groupId) {
         Properties props = new Properties();
         props.put("bootstrap.servers", "localhost:9092");
-        props.put("group.id", "central-archiver-group");
+        props.put("group.id", groupId);
+
+        // Disable auto-commit so we can control it manually
         props.put("enable.auto.commit", "false");
+
         props.put("key.deserializer", StringDeserializer.class.getName());
         props.put("value.deserializer", StringDeserializer.class.getName());
+        props.put("auto.offset.reset", "earliest");
+        return props;
+    }
 
-        KafkaConsumer<String, String> consumer = new KafkaConsumer<>(props);
+    /**
+     * THREAD 1: The Archiver Consumer
+     */
+    private static void runArchiverConsumer(ParquetArchiver archiver, ObjectMapper mapper) {
+        KafkaConsumer<String, String> consumer = new KafkaConsumer<>(createConsumerProps("central-archiver-group"));
         consumer.subscribe(List.of("weather-readings"));
 
-        while (true) {
-            ConsumerRecords<String, String> records = consumer.poll(100);
+        try {
+            while (true) {
+                ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(100));
+                if (records.isEmpty()) {
+                    continue;
+                }
 
-            for (ConsumerRecord<String, String> record : records) {
+                for (ConsumerRecord<String, String> record : records) {
+                    try {
+                        JsonNode payload = mapper.readTree(record.value()).path("payload");
+                        if (payload.isMissingNode()) {
+                            continue;
+                        }
+
+                        String stationId = String.valueOf(payload.get("station_id").asInt());
+                        long timestampSeconds = payload.get("status_timestamp").asLong();
+                        String batteryStatus = payload.get("battery_status").asText();
+                        JsonNode weather = payload.get("weather");
+
+                        archiver.processRecord(
+                                stationId, timestampSeconds,
+                                weather.get("temperature").asDouble(),
+                                weather.get("humidity").asDouble(),
+                                batteryStatus
+                        );
+                    } catch (Exception e) {
+                        System.err.println("Archiver parse error: " + e.getMessage());
+                    }
+                }
+
+                // TODO: Manual Offset Commit for Archiver (e.g., after batch completes)
+                // consumer.commitSync(); 
+            }
+        } finally {
+            consumer.close();
+        }
+    }
+
+    /**
+     * THREAD 2: The Bitcask Consumer
+     */
+    private static void runBitcaskConsumer(BitcaskRiak engine, ObjectMapper mapper) {
+        KafkaConsumer<String, String> consumer = new KafkaConsumer<>(createConsumerProps("central-bitcask-group"));
+        consumer.subscribe(List.of("weather-readings"));
+
+        try {
+            while (true) {
+                ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(100));
+                if (records.isEmpty()) {
+                    continue;
+                }
+
                 try {
-                    // The incoming record has an envelope. Parse the JSON.
-                    JsonNode rootNode = mapper.readTree(record.value());
-                    
-                    // Extract the "payload" node
-                    JsonNode payload = rootNode.path("payload");
-                    if (payload.isMissingNode() || payload.isNull()) {
-                        System.err.println("Warning: Missing payload in record: " + record.value());
-                        continue;
+                    for (ConsumerRecord<String, String> record : records) {
+                        JsonNode payload = mapper.readTree(record.value()).path("payload");
+                        if (payload.isMissingNode()) {
+                            continue;
+                        }
+
+                        String stationId = String.valueOf(payload.get("station_id").asInt());
+                        String bitcaskKey = "station_" + stationId;
+
+                        // Write to the physical disk (and RAM)
+                        engine.put(bitcaskKey, payload.toString().getBytes(StandardCharsets.UTF_8));
                     }
 
-                    // Extract the required fields from payload
-                    String stationId = String.valueOf(payload.get("station_id").asInt());
-                    long timestampSeconds = payload.get("status_timestamp").asLong();
-                    String batteryStatus = payload.get("battery_status").asText();
-                    
-                    JsonNode weather = payload.get("weather");
-                    double temperature = weather.get("temperature").asDouble();
-                    double humidity = weather.get("humidity").asDouble();
-
-                    // Send to archiver
-                    archiver.processRecord(stationId, timestampSeconds, temperature, humidity, batteryStatus);
-                    
-                    // Optional: print log for debugging
-                    System.out.printf("Archived data for station: %s at %d%n", stationId, timestampSeconds);
+                    // BITCASK APPROACH 2: Batch Synchronous Commit
+                    // Tells Kafka: "The disk flush succeeded for all records. Move the bookmark forward."
+                    consumer.commitSync();
 
                 } catch (Exception e) {
-                    System.err.println("Error processing record: " + e.getMessage());
-                    e.printStackTrace();
+                    System.err.println("Bitcask batch failed. Offsets NOT committed. Error: " + e.getMessage());
                 }
             }
+        } finally {
+            consumer.close();
         }
     }
 }

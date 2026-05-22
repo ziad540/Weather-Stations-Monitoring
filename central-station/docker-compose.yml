@@ -1,0 +1,35 @@
+version: "3.8"
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    container_name: elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false # Disables SSL/Passwords for easy university lab development
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m # Limits RAM consumption so your laptop doesn't crash
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200" # Port for your Java Central Server to push data
+    networks:
+      - elastic-net
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.13.4
+    container_name: kibana
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200 # Uses Docker's internal DNS to find ES
+    ports:
+      - "5601:5601" # Port to access the Kibana Web Dashboard UI
+    networks:
+      - elastic-net
+    depends_on:
+      - elasticsearch # Ensures Elasticsearch starts up before Kibana boots
+
+volumes:
+  es_data:
+
+networks:
+  elastic-net:
+    driver: bridge

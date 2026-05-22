@@ -17,15 +17,34 @@ services:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      
+      # CRITICAL FIX 1: Tell Kafka to listen on all network interfaces (0.0.0.0) inside the container
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_INTERNAL://0.0.0.0:29092
+      
+      # Advertised listeners tell clients how to connect back to it
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+  # CRITICAL FIX 2: A temporary container that forces the topic to be created on boot
+  kafka-init:
+    image: confluentinc/cp-kafka:7.4.0
+    depends_on:
+      - kafka
+    command: >
+      bash -c "
+        echo 'Waiting for Kafka to be ready...'
+        cub kafka-ready -b kafka:29092 1 20
+        echo 'Creating weather-readings topic...'
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:29092 --partitions 1 --replication-factor 1 --topic weather-readings
+        echo 'Topic successfully created.'
+      "
 
   weather-station:
     build:
       context: .
       dockerfile: weather-station/Dockerfile
     depends_on:
-      - kafka
+      - kafka-init # Wait for the init container to finish creating the topic!
     environment:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:29092

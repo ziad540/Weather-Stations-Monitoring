@@ -23,7 +23,7 @@ public class BitcaskRiak {
     private final KeyDir keyDir;
     private final SegmentManager segmentManager;
     private final Path storageDir;
-    private final long MAX_SEGMENT_SIZE = 1024 * 1; // 1 KB Threshold
+    private final long MAX_SEGMENT_SIZE = 1024 * 5; // 5 KB Threshold
     private final ScheduledExecutorService compactionScheduler;
 
     public BitcaskRiak(String dataDirectory) {
@@ -44,6 +44,7 @@ public class BitcaskRiak {
 
             // start the background thread so active readers not blocked
             this.compactionScheduler = Executors.newSingleThreadScheduledExecutor();
+            // compaction every 1 minute
             this.compactionScheduler.scheduleAtFixedRate(new Compactor(segmentManager, keyDir, storageDir), 1, 1, TimeUnit.MINUTES);
 
         } catch (IOException e) {

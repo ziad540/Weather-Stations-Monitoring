@@ -7,7 +7,7 @@ public class StationLauncher {
 
         // Start 10 fake stations
         for (int i = 1; i <= 10; i++) {
-            final long stationId = i;
+            final int stationId = i;
             Thread thread = new Thread(() -> {
                 try {
                     new WeatherStation(stationId).run();
