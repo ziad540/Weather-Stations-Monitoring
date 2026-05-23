@@ -84,7 +84,7 @@ public class BitcaskRiak {
         }
     }
 
-    public synchronized byte[] get(String key) {
+    public byte[] get(String key) {
         // 1. Check RAM
         KeyDirEntry entry = keyDir.get(key);
         if (entry == null) {
