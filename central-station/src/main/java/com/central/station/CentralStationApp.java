@@ -115,7 +115,7 @@ public class CentralStationApp {
                         String batteryStatus = payload.get("battery_status").asText();
                         JsonNode weather = payload.get("weather");
 
-                        archiver.processRecord(
+                        success = archiver.processRecord(
                                 s_no,
                                 stationId, timestampSeconds,
                                 weather.get("temperature").asDouble(),

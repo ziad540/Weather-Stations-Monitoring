@@ -168,12 +168,7 @@ public class WeatherStation {
         }, "Station-" + stationId + "-ShutdownHook"));
     }
 
-    /**
-     * Derives the station ID from the pod hostname in a K8s StatefulSet.
-     * StatefulSet pods are named {@code <statefulset>-<ordinal>} (e.g. weather-station-0).
-     * We extract the trailing ordinal and add 1 to produce station IDs 1–10.
-     * Falls back to 1 if the hostname doesn't match the expected pattern.
-     */
+    
     private static int resolveStationIdFromHostname() {
         try {
             String hostname = InetAddress.getLocalHost().getHostName();

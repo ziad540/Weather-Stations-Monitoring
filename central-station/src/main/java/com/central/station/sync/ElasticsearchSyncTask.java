@@ -77,7 +77,7 @@ public class ElasticsearchSyncTask implements Runnable {
                 int month = rs.getInt("month");
                 int day = rs.getInt("day");
 
-                String uniqueId = stationId + "_" + s_no;
+                String uniqueId = stationId + "_" + s_no + "_" + timestamp;
 
                 String actionMetaData = String
                         .format("{ \"index\" : { \"_index\" : \"weather_data\", \"_id\" : \"%s\" } }%n", uniqueId);
