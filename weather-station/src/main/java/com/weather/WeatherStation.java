@@ -55,6 +55,10 @@ public class WeatherStation {
     }
 
     public String generateMessage() {
+        // Increment s_no BEFORE the drop check so dropped messages
+        // leave a detectable gap in the sequence numbers
+        long currentSeqNo = sequenceNumber++;
+
         // 10% drop rate
         if (random.nextDouble() < 0.10) return null;
 
@@ -67,7 +71,7 @@ public class WeatherStation {
 
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("station_id", stationId);
-        message.put("s_no", sequenceNumber++);
+        message.put("s_no", currentSeqNo);
         message.put("battery_status", battery);
         message.put("status_timestamp", System.currentTimeMillis() / 1000L);
 

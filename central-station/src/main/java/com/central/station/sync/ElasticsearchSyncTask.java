@@ -13,8 +13,8 @@ import org.elasticsearch.client.Request;
 import org.elasticsearch.client.Response;
 import org.elasticsearch.client.RestClient;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 public class ElasticsearchSyncTask implements Runnable {
 
@@ -46,18 +46,18 @@ public class ElasticsearchSyncTask implements Runnable {
             e.printStackTrace();
         }
 
-        try (Connection connection = DriverManager.getConnection("jdbc:duckdb:");
-                RestClient restClient = RestClient.builder(new HttpHost(esHostName, esPort, "http")).build()) {
+        try (Connection connection = DriverManager.getConnection("jdbc:duckdb:"); RestClient restClient = RestClient.builder(new HttpHost(esHostName, esPort, "http")).build()) {
 
             Statement stmt = connection.createStatement();
 
             ResultSet rs;
             try {
 
-                String exportSQL = "SELECT * FROM read_parquet('archive/**/*.parquet') WHERE timestamp > " + maxTimestamp;
+                String exportSQL = "SELECT * FROM read_parquet('" + parquetBasePath + "/**/*.parquet', hive_partitioning=true) WHERE timestamp > " + maxTimestamp;
 
                 rs = stmt.executeQuery(exportSQL);
                 System.out.println(rs.getMetaData().getColumnCount() + " columns found in Parquet files.");
+                System.out.println("result from sql :" + rs);
             } catch (Exception e) {
                 System.out.println("No parquet files found or error reading them: " + e.getMessage());
                 return;
@@ -68,7 +68,7 @@ public class ElasticsearchSyncTask implements Runnable {
 
             while (rs.next()) {
                 long s_no = rs.getLong("s_no");
-                Long stationId = rs.getLong("station_id");
+                long stationId = rs.getLong("station_id");
                 long timestamp = rs.getLong("timestamp");
                 double temperature = rs.getDouble("temperature");
                 String batteryStatus = rs.getString("battery_status");
@@ -77,13 +77,13 @@ public class ElasticsearchSyncTask implements Runnable {
                 int month = rs.getInt("month");
                 int day = rs.getInt("day");
 
-                String uniqueId = stationId + "_" + timestamp;
+                String uniqueId = stationId + "_" + s_no;
 
                 String actionMetaData = String
                         .format("{ \"index\" : { \"_index\" : \"weather_data\", \"_id\" : \"%s\" } }%n", uniqueId);
 
                 String document = String.format(
-                        "{ \"s_no\": %d, \"station_id\": \"%d\", \"timestamp\": %d, \"temperature\": %f, \"battery_status\": \"%s\", \"humidity\": %f, \"year\": %d, \"month\": %d, \"day\": %d }%n",
+                        "{ \"s_no\": %d, \"station_id\": %d, \"timestamp\": %d, \"temperature\": %f, \"battery_status\": \"%s\", \"humidity\": %f, \"year\": %d, \"month\": %d, \"day\": %d }%n",
                         s_no, stationId, timestamp, temperature, batteryStatus, humidity, year, month, day);
 
                 bulkRequestBody.append(actionMetaData);
