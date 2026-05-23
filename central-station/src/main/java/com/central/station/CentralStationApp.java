@@ -14,9 +14,8 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
-import org.apache.kafka.common.serialization.StringDeserializer;
-import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.serialization.StringDeserializer;
 
 import com.central.station.api.BitCaskServer;
 import com.central.station.archiver.ParquetArchiver;
@@ -160,7 +159,7 @@ public class CentralStationApp {
                             continue;
                         }
 
-                        Long stationId = payload.get("station_id").asLong();
+                        long stationId = payload.get("station_id").asLong();
                         String bitcaskKey = "station_" + stationId;
 
                         // Write to the physical disk (and RAM)
